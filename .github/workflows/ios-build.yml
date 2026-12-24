@@ -1,0 +1,47 @@
+name: Build iOS App (OmniRemote)
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build-ios:
+    name: Build Unsigned iOS IPA on macOS
+    runs-on: macos-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: '3.50.0'
+          cache: true
+
+      - name: Install Flutter dependencies
+        run: flutter pub get
+
+      - name: Run static analysis & protocol tests
+        run: |
+          flutter analyze
+          flutter test
+
+      - name: Build iOS release (auto-generates Podfile, installs Pods, no codesign)
+        run: flutter build ios --release --no-codesign
+
+      - name: Package unsigned .ipa for Sideloadly / AltStore / SideStore
+        run: |
+          mkdir -p build/ios/ipa/Payload
+          cp -r build/ios/iphoneos/Runner.app build/ios/ipa/Payload/
+          cd build/ios/ipa
+          zip -r OmniRemote-unsigned.ipa Payload
+
+      - name: Upload OmniRemote-unsigned.ipa artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: OmniRemote-iOS-IPA
+          path: build/ios/ipa/OmniRemote-unsigned.ipa
+          retention-days: 30

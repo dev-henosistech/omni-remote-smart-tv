@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<network-security-config>
+    <!-- Local Smart TV protocols (Roku ECP, UPnP/SSDP descriptions, LG WS:3000, Samsung WS:8001, Sony HTTP:80)
+         require cleartext LAN HTTP/WebSocket traffic on private home Wi-Fi networks. -->
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>
