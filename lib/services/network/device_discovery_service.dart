@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:xml/xml.dart';
 
@@ -11,12 +12,13 @@ import '../../core/utils/network_info.dart';
 import '../../models/tv_device.dart';
 import '../../models/tv_platform.dart';
 import '../storage/device_storage_service.dart';
+import 'ios_bonjour_discovery.dart';
 import 'mdns_discovery.dart';
 import 'network_communication_service.dart';
 import 'ssdp_discovery.dart';
 
-/// Orchestrates local Wi-Fi Smart TV discovery via SSDP/UPnP, mDNS/Bonjour,
-/// and direct multi-protocol fingerprinting for manual IP entry.
+/// Orchestrates local Wi-Fi Smart TV discovery via native iOS Bonjour,
+/// SSDP/UPnP, mDNS/Bonjour, automatic LAN subnet fallback, and manual IP probing.
 class DeviceDiscoveryService {
   DeviceDiscoveryService({
     required this.networkService,
@@ -26,11 +28,14 @@ class DeviceDiscoveryService {
     MulticastLock? multicastLock,
     SsdpDiscovery? ssdpDiscovery,
     MdnsDiscovery? mdnsDiscovery,
+    IosBonjourDiscovery? iosBonjourDiscovery,
   }) : _multicastLock = multicastLock ?? MulticastLock(),
        _ssdp =
            ssdpDiscovery ??
            SsdpDiscovery(networkService: networkService, logger: logger),
-       _mdns = mdnsDiscovery ?? MdnsDiscovery(logger: logger);
+       _mdns = mdnsDiscovery ?? MdnsDiscovery(logger: logger),
+       _iosBonjour =
+           iosBonjourDiscovery ?? IosBonjourDiscovery(logger: logger);
 
   final NetworkCommunicationService networkService;
   final DeviceStorageService storageService;
@@ -39,9 +44,12 @@ class DeviceDiscoveryService {
   final MulticastLock _multicastLock;
   final SsdpDiscovery _ssdp;
   final MdnsDiscovery _mdns;
+  final IosBonjourDiscovery _iosBonjour;
 
-  /// Runs concurrent SSDP and mDNS discovery over the local Wi-Fi network,
-  /// emitting deduplicated, enriched [TvDevice] records as they respond.
+  /// Runs concurrent native iOS Bonjour, SSDP, and mDNS discovery over the local
+  /// Wi-Fi network, emitting deduplicated, name-enriched [TvDevice] records.
+  /// On iOS, if multicast/Bonjour returns 0 TVs, automatically falls back to
+  /// a fast unicast LAN sweep so TVs appear even when multicast is restricted.
   Stream<List<TvDevice>> scanNetwork({
     Duration timeout = AppConstants.defaultDiscoveryTimeout,
   }) async* {
@@ -62,9 +70,7 @@ class DeviceDiscoveryService {
     final controller = StreamController<List<TvDevice>>();
 
     Future<void> handleFound(TvDevice rawDevice) async {
-      // Enrich Samsung/Roku metadata if helpful (e.g. WiFi MAC for WoL)
       final enriched = await _enrichDeviceMetadata(rawDevice);
-      // Reconcile DHCP IP updates against saved devices
       final savedMatch = await storageService.updateDeviceIpIfMatched(enriched);
       final merged = savedMatch != null
           ? enriched.copyWith(
@@ -81,14 +87,17 @@ class DeviceDiscoveryService {
       );
       if (existingIndex >= 0) {
         final prev = discovered[existingIndex];
-        // Prefer more specific platform over unknown, and keep richer fields.
         final bestPlatform = prev.platform != TvPlatform.unknown
             ? prev.platform
             : merged.platform;
+        final bestName = _chooseBetterTvName(prev.name, merged.name);
         discovered[existingIndex] = prev.copyWith(
           platform: bestPlatform,
           port: bestPlatform.defaultPort,
-          name: merged.name.length > prev.name.length ? merged.name : prev.name,
+          name: bestName,
+          manufacturer: prev.manufacturer != 'Unknown'
+              ? prev.manufacturer
+              : merged.manufacturer,
           macAddress: prev.macAddress ?? merged.macAddress,
           udn: prev.udn ?? merged.udn,
           modelName: prev.modelName.isNotEmpty
@@ -112,13 +121,35 @@ class DeviceDiscoveryService {
     final mdnsSub = _mdns
         .discover(timeout: timeout)
         .listen((d) => unawaited(handleFound(d)));
+    final bonjourSub = _iosBonjour
+        .discover(timeout: timeout)
+        .listen((d) => unawaited(handleFound(d)));
 
-    Future<void> waitBoth() async {
+    Future<void> waitAll() async {
       try {
-        await Future.wait([ssdpSub.asFuture<void>(), mdnsSub.asFuture<void>()]);
+        await Future.wait([
+          ssdpSub.asFuture<void>(),
+          mdnsSub.asFuture<void>(),
+          bonjourSub.asFuture<void>(),
+        ]);
+
+        // On iOS (especially with free Apple IDs where raw SSDP multicast is blocked),
+        // automatically run a unicast LAN subnet sweep if no TVs were found yet.
+        if (discovered.isEmpty && Platform.isIOS) {
+          logger.info(
+            'Discovery',
+            'No TVs replied to Bonjour/SSDP on iOS; running automatic LAN subnet sweep...',
+          );
+          await for (final step in deepScanSubnet()) {
+            for (final d in step.devices) {
+              await handleFound(d);
+            }
+          }
+        }
       } finally {
         await ssdpSub.cancel();
         await mdnsSub.cancel();
+        await bonjourSub.cancel();
         await _multicastLock.release();
         logger.info(
           'Discovery',
@@ -131,8 +162,27 @@ class DeviceDiscoveryService {
       }
     }
 
-    unawaited(waitBoth());
+    unawaited(waitAll());
     yield* controller.stream;
+  }
+
+  static String _chooseBetterTvName(String a, String b) {
+    final aGeneric = _isGenericName(a);
+    final bGeneric = _isGenericName(b);
+    if (aGeneric && !bGeneric) return b;
+    if (!aGeneric && bGeneric) return a;
+    return b.length > a.length ? b : a;
+  }
+
+  static bool _isGenericName(String name) {
+    final lower = name.toLowerCase();
+    return lower.isEmpty ||
+        lower.startsWith('android tv (') ||
+        lower.startsWith('lg webos tv (') ||
+        lower.startsWith('panasonic viera (') ||
+        lower.startsWith('vizio smartcast (') ||
+        lower.startsWith('fire tv / adb tv (') ||
+        lower.startsWith('smart tv (');
   }
 
   /// Deep active LAN `/24` subnet scan for routers that block SSDP/mDNS multicast.
@@ -159,7 +209,7 @@ class DeviceDiscoveryService {
     final controller = StreamController<({List<TvDevice> devices, double progress})>();
 
     Future<void> run() async {
-      const batchSize = 24;
+      const batchSize = 16;
       const totalHosts = 254;
       var scanned = 0;
 
@@ -224,11 +274,13 @@ class DeviceDiscoveryService {
     yield* controller.stream;
   }
 
-  /// Fast TCP pre-check on known TV control ports followed by real protocol verification.
+  /// Wi-Fi-friendly TCP pre-check on known TV control ports followed by real
+  /// protocol & friendly-name verification.
   Future<TvDevice?> _quickProbeHost(String ip) async {
-    const fastTimeout = Duration(milliseconds: 350);
+    const fastTimeout = Duration(milliseconds: 650);
     final portChecks = await Future.wait<int?>([
       networkService.probeTcpPort(ip, AppConstants.androidTvRemotePort, timeout: fastTimeout),
+      networkService.probeTcpPort(ip, 8008, timeout: fastTimeout), // Google Cast / Android TV friendly name
       networkService.probeTcpPort(ip, AppConstants.samsungWsPort, timeout: fastTimeout),
       networkService.probeTcpPort(ip, AppConstants.lgWssPort, timeout: fastTimeout),
       networkService.probeTcpPort(ip, AppConstants.lgWsPort, timeout: fastTimeout),
@@ -237,16 +289,21 @@ class DeviceDiscoveryService {
       networkService.probeTcpPort(ip, AppConstants.vizioSmartCastPort, timeout: fastTimeout),
       networkService.probeTcpPort(ip, AppConstants.philipsJointSpacePort, timeout: fastTimeout),
       networkService.probeTcpPort(ip, AppConstants.fireTvAdbPort, timeout: fastTimeout),
+      networkService.probeTcpPort(ip, AppConstants.sonyBraviaPort, timeout: fastTimeout),
     ]);
 
-    if (portChecks[4] != null) return await _probeRoku(ip);
-    if (portChecks[1] != null) return await _probeSamsung(ip);
-    if (portChecks[2] != null || portChecks[3] != null) return await _probeLg(ip);
-    if (portChecks[0] != null) return await _probeAndroidTv(ip);
-    if (portChecks[5] != null) return await _probePanasonic(ip);
-    if (portChecks[6] != null) return await _probeVizio(ip);
-    if (portChecks[7] != null) return await _probePhilips(ip);
-    if (portChecks[8] != null) return await _probeFireTv(ip);
+    if (portChecks[5] != null) return await _probeRoku(ip);
+    if (portChecks[2] != null) return await _probeSamsung(ip);
+    if (portChecks[3] != null || portChecks[4] != null) return await _probeLg(ip);
+    if (portChecks[0] != null || portChecks[1] != null) {
+      final atv = await _probeAndroidTv(ip);
+      if (atv != null) return atv;
+    }
+    if (portChecks[6] != null) return await _probePanasonic(ip);
+    if (portChecks[7] != null) return await _probeVizio(ip);
+    if (portChecks[8] != null) return await _probePhilips(ip);
+    if (portChecks[9] != null) return await _probeFireTv(ip);
+    if (portChecks[10] != null) return await _probeSonyBravia(ip);
     return null;
   }
 
@@ -446,14 +503,69 @@ class DeviceDiscoveryService {
       timeout: const Duration(milliseconds: 1400),
     );
     if (latency == null) return null;
+
+    var name = 'Android TV ($ip)';
+    var manufacturer = 'Google / Android TV';
+    var model = '';
+    String? mac;
+    String? udn;
+
+    // 1. Query Chromecast / Google TV / Android TV eureka_info on port 8008
+    try {
+      final resp = await networkService.httpGet(
+        Uri.http('$ip:8008', '/setup/eureka_info'),
+        timeout: const Duration(seconds: 2),
+      );
+      if (resp.statusCode == 200 && resp.body.trim().startsWith('{')) {
+        final json = jsonDecode(resp.body) as Map<String, dynamic>;
+        final friendly = json['name']?.toString().trim() ?? '';
+        if (friendly.isNotEmpty) name = friendly;
+        final m = json['mac_address']?.toString().trim() ?? '';
+        if (m.isNotEmpty) mac = m;
+        final detail = json['detail'] as Map<String, dynamic>?;
+        final mfg = detail?['manufacturer']?.toString().trim() ?? '';
+        final mdl = detail?['model_name']?.toString().trim() ?? '';
+        if (mfg.isNotEmpty) manufacturer = mfg;
+        if (mdl.isNotEmpty) model = mdl;
+        final ssdpUdn = json['ssdp_udn']?.toString().trim() ?? '';
+        if (ssdpUdn.isNotEmpty) udn = ssdpUdn;
+      }
+    } catch (_) {}
+
+    // 2. Fallback to DIAL / SSDP XML on port 8008 for friendlyName
+    if (_isGenericName(name)) {
+      try {
+        final resp = await networkService.httpGet(
+          Uri.http('$ip:8008', '/ssdp/device-desc.xml'),
+          timeout: const Duration(seconds: 2),
+        );
+        if (resp.statusCode == 200 && resp.body.contains('<device>')) {
+          final doc = XmlDocument.parse(resp.body);
+          String tag(String t) =>
+              doc.findAllElements(t).firstOrNull?.innerText.trim() ?? '';
+          final friendly = tag('friendlyName');
+          final mfg = tag('manufacturer');
+          final mdl = tag('modelName');
+          final u = tag('UDN');
+          if (friendly.isNotEmpty) name = friendly;
+          if (mfg.isNotEmpty) manufacturer = mfg;
+          if (mdl.isNotEmpty) model = mdl;
+          if (u.isNotEmpty) udn = u;
+        }
+      } catch (_) {}
+    }
+
     return TvDevice(
-      id: 'androidtv_$ip',
-      name: 'Android TV ($ip)',
+      id: udn ?? 'androidtv_${mac ?? ip}',
+      name: name,
       ip: ip,
       port: AppConstants.androidTvRemotePort,
       platform: TvPlatform.androidTv,
-      manufacturer: 'Google / Android TV',
+      manufacturer: manufacturer,
+      modelName: model,
       deviceType: 'Android TV / Google TV',
+      macAddress: mac,
+      udn: udn,
       discoverySource: DiscoverySource.manual,
       lastSeen: DateTime.now(),
     );
@@ -496,34 +608,39 @@ class DeviceDiscoveryService {
   }
 
   Future<TvDevice?> _probePanasonic(String ip) async {
-    try {
-      final resp = await networkService.httpGet(
-        Uri.http('$ip:${AppConstants.panasonicVieraPort}', '/nrc/ddd.xml'),
-        timeout: const Duration(seconds: 2),
-      );
-      if (resp.statusCode == 200 &&
-          resp.body.toLowerCase().contains('panasonic')) {
-        final doc = XmlDocument.parse(resp.body);
-        String tag(String name) =>
-            doc.findAllElements(name).firstOrNull?.innerText.trim() ?? '';
-        final friendly = tag('friendlyName');
-        final model = tag('modelName');
-        final udn = tag('UDN');
-        return TvDevice(
-          id: udn.isNotEmpty ? udn : 'panasonic_$ip',
-          name: friendly.isNotEmpty ? friendly : 'Panasonic Viera ($ip)',
-          ip: ip,
-          port: AppConstants.panasonicVieraPort,
-          platform: TvPlatform.panasonicViera,
-          manufacturer: 'Panasonic',
-          modelName: model,
-          deviceType: 'Panasonic Viera Smart TV',
-          udn: udn.isNotEmpty ? udn : null,
-          discoverySource: DiscoverySource.manual,
-          lastSeen: DateTime.now(),
+    for (final xmlPath in const ['/nrc/ddd.xml', '/dmr/ddd.xml']) {
+      try {
+        final resp = await networkService.httpGet(
+          Uri.http('$ip:${AppConstants.panasonicVieraPort}', xmlPath),
+          timeout: const Duration(seconds: 2),
         );
-      }
-    } catch (_) {}
+        if (resp.statusCode == 200 && resp.body.contains('<device>')) {
+          final doc = XmlDocument.parse(resp.body);
+          String tag(String name) =>
+              doc.findAllElements(name).firstOrNull?.innerText.trim() ?? '';
+          final friendly = tag('friendlyName');
+          final model = tag('modelName');
+          final udn = tag('UDN');
+          return TvDevice(
+            id: udn.isNotEmpty ? udn : 'panasonic_$ip',
+            name: friendly.isNotEmpty
+                ? friendly
+                : (model.isNotEmpty
+                      ? 'Panasonic $model'
+                      : 'Panasonic Viera ($ip)'),
+            ip: ip,
+            port: AppConstants.panasonicVieraPort,
+            platform: TvPlatform.panasonicViera,
+            manufacturer: 'Panasonic',
+            modelName: model,
+            deviceType: 'Panasonic Viera Smart TV',
+            udn: udn.isNotEmpty ? udn : null,
+            discoverySource: DiscoverySource.manual,
+            lastSeen: DateTime.now(),
+          );
+        }
+      } catch (_) {}
+    }
 
     final tcp = await networkService.probeTcpPort(
       ip,
@@ -647,12 +764,32 @@ class DeviceDiscoveryService {
         );
       }
     } else if (device.platform == TvPlatform.samsungTizen &&
-        device.macAddress == null) {
+        (device.macAddress == null || _isGenericName(device.name))) {
       final probed = await _probeSamsung(device.ip);
       if (probed != null) {
         return probed.copyWith(
           discoverySource: device.discoverySource,
           udn: device.udn,
+        );
+      }
+    } else if (device.platform == TvPlatform.androidTv &&
+        (_isGenericName(device.name) || device.macAddress == null)) {
+      final probed = await _probeAndroidTv(device.ip);
+      if (probed != null) {
+        return probed.copyWith(
+          name: _chooseBetterTvName(device.name, probed.name),
+          discoverySource: device.discoverySource,
+          udn: device.udn ?? probed.udn,
+        );
+      }
+    } else if (device.platform == TvPlatform.panasonicViera &&
+        _isGenericName(device.name)) {
+      final probed = await _probePanasonic(device.ip);
+      if (probed != null) {
+        return probed.copyWith(
+          name: _chooseBetterTvName(device.name, probed.name),
+          discoverySource: device.discoverySource,
+          udn: device.udn ?? probed.udn,
         );
       }
     }

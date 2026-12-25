@@ -308,33 +308,46 @@ class MdnsDiscovery {
       platform = TvPlatform.lgWebOs;
       manufacturer = 'LG Electronics';
       deviceType = 'LG webOS Smart TV';
+    } else if (svc.contains('_roku._tcp')) {
+      platform = TvPlatform.roku;
+      manufacturer = 'Roku';
+      deviceType = 'Roku Smart TV / Player';
     } else if (svc.contains('_viziocast._tcp')) {
       platform = TvPlatform.vizioSmartCast;
       manufacturer = 'Vizio';
       deviceType = 'Vizio SmartCast TV';
     } else if (svc.contains('_airplay._tcp')) {
-      final model = (rec.txt['model'] ?? '').toLowerCase();
-      if (model.contains('samsung')) {
+      final combined =
+          '${rec.instanceName} ${rec.txt['model'] ?? ''} ${rec.txt['manufacturer'] ?? ''} ${rec.txt['am'] ?? ''}'
+              .toLowerCase();
+      if (combined.contains('samsung') || combined.contains('tizen')) {
         platform = TvPlatform.samsungTizen;
         manufacturer = 'Samsung Electronics';
-      } else if (model.contains('lg') || model.contains('webos')) {
+      } else if (combined.contains('lg') || combined.contains('webos')) {
         platform = TvPlatform.lgWebOs;
         manufacturer = 'LG Electronics';
-      } else if (model.contains('sony') || model.contains('bravia')) {
+      } else if (combined.contains('sony') || combined.contains('bravia')) {
         platform = TvPlatform.sonyBravia;
         manufacturer = 'Sony';
-      } else if (model.contains('roku')) {
+      } else if (combined.contains('roku')) {
         platform = TvPlatform.roku;
         manufacturer = 'Roku';
-      } else if (model.contains('vizio')) {
+      } else if (combined.contains('vizio')) {
         platform = TvPlatform.vizioSmartCast;
         manufacturer = 'Vizio';
-      } else if (model.contains('panasonic')) {
+      } else if (combined.contains('panasonic') || combined.contains('viera')) {
         platform = TvPlatform.panasonicViera;
         manufacturer = 'Panasonic';
-      } else if (model.contains('philips')) {
+      } else if (combined.contains('philips')) {
         platform = TvPlatform.philipsJointSpace;
         manufacturer = 'Philips';
+      } else if (combined.contains('tv') ||
+          combined.contains('hisense') ||
+          combined.contains('tcl') ||
+          combined.contains('xiaomi') ||
+          combined.contains('oneplus')) {
+        platform = TvPlatform.androidTv;
+        manufacturer = rec.txt['manufacturer'] ?? 'Smart TV';
       } else {
         return null;
       }
