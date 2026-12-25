@@ -141,6 +141,25 @@ class TvApp {
             brandColorHex: 0xFF00A8E1,
           ),
         ];
+      case TvPlatform.panasonicViera:
+        return const [
+          TvApp(id: '0070000200180001', name: 'YouTube', brandColorHex: 0xFFFF0000),
+          TvApp(id: '0010000200000001', name: 'Netflix', brandColorHex: 0xFFE50914),
+          TvApp(
+            id: '0010000100180001',
+            name: 'Prime Video',
+            brandColorHex: 0xFF00A8E1,
+          ),
+        ];
+      case TvPlatform.vizioSmartCast:
+        return const [
+          TvApp(id: '5:1', name: 'YouTube', brandColorHex: 0xFFFF0000),
+          TvApp(id: '3:1', name: 'Netflix', brandColorHex: 0xFFE50914),
+          TvApp(id: '2:4', name: 'Prime Video', brandColorHex: 0xFF00A8E1),
+          TvApp(id: '2:75', name: 'Disney+', brandColorHex: 0xFF113CCF),
+        ];
+      case TvPlatform.philipsJointSpace:
+      case TvPlatform.dlnaUpnp:
       case TvPlatform.unknown:
         return const [];
     }

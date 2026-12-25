@@ -507,7 +507,7 @@ class _EmptyDiscoveryState extends StatelessWidget {
             ),
             const SizedBox(height: 6),
             const Text(
-              'Listening for Android TV, Samsung Tizen, LG webOS, Roku, and Sony Bravia via SSDP & mDNS.',
+              'Listening for Android TV, Samsung, LG, Roku, Sony, Panasonic, Vizio, Philips, and UPnP/DLNA Smart TVs via SSDP & mDNS.',
               textAlign: TextAlign.center,
               style: TextStyle(fontSize: 12.5, color: AppTheme.textSecondary),
             ),

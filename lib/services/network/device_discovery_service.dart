@@ -171,6 +171,9 @@ class DeviceDiscoveryService {
       _probeLg(ip),
       _probeAndroidTv(ip),
       _probeSonyBravia(ip),
+      _probePanasonic(ip),
+      _probeVizio(ip),
+      _probePhilips(ip),
     ]);
 
     for (final found in results) {
@@ -202,6 +205,13 @@ class DeviceDiscoveryService {
         return _probeAndroidTv(ip);
       case TvPlatform.sonyBravia:
         return _probeSonyBravia(ip);
+      case TvPlatform.panasonicViera:
+        return _probePanasonic(ip);
+      case TvPlatform.vizioSmartCast:
+        return _probeVizio(ip);
+      case TvPlatform.philipsJointSpace:
+        return _probePhilips(ip);
+      case TvPlatform.dlnaUpnp:
       case TvPlatform.unknown:
         return Future<TvDevice?>.value(null);
     }
@@ -365,6 +375,128 @@ class DeviceDiscoveryService {
     } catch (_) {
       return null;
     }
+  }
+
+  Future<TvDevice?> _probePanasonic(String ip) async {
+    try {
+      final resp = await networkService.httpGet(
+        Uri.http('$ip:${AppConstants.panasonicVieraPort}', '/nrc/ddd.xml'),
+        timeout: const Duration(seconds: 2),
+      );
+      if (resp.statusCode == 200 &&
+          resp.body.toLowerCase().contains('panasonic')) {
+        final doc = XmlDocument.parse(resp.body);
+        String tag(String name) =>
+            doc.findAllElements(name).firstOrNull?.innerText.trim() ?? '';
+        final friendly = tag('friendlyName');
+        final model = tag('modelName');
+        final udn = tag('UDN');
+        return TvDevice(
+          id: udn.isNotEmpty ? udn : 'panasonic_$ip',
+          name: friendly.isNotEmpty ? friendly : 'Panasonic Viera ($ip)',
+          ip: ip,
+          port: AppConstants.panasonicVieraPort,
+          platform: TvPlatform.panasonicViera,
+          manufacturer: 'Panasonic',
+          modelName: model,
+          deviceType: 'Panasonic Viera Smart TV',
+          udn: udn.isNotEmpty ? udn : null,
+          discoverySource: DiscoverySource.manual,
+          lastSeen: DateTime.now(),
+        );
+      }
+    } catch (_) {}
+
+    final tcp = await networkService.probeTcpPort(
+      ip,
+      AppConstants.panasonicVieraPort,
+      timeout: const Duration(milliseconds: 1200),
+    );
+    if (tcp == null) return null;
+    return TvDevice(
+      id: 'panasonic_$ip',
+      name: 'Panasonic Viera ($ip)',
+      ip: ip,
+      port: AppConstants.panasonicVieraPort,
+      platform: TvPlatform.panasonicViera,
+      manufacturer: 'Panasonic',
+      deviceType: 'Panasonic Viera Smart TV',
+      discoverySource: DiscoverySource.manual,
+      lastSeen: DateTime.now(),
+    );
+  }
+
+  Future<TvDevice?> _probeVizio(String ip) async {
+    for (final port in [AppConstants.vizioSmartCastPort, 9000]) {
+      try {
+        final resp = await networkService.httpGet(
+          Uri.https('$ip:$port', '/state/device/power_mode'),
+          timeout: const Duration(seconds: 2),
+        );
+        if (resp.statusCode == 200 || resp.statusCode == 401 || resp.statusCode == 403) {
+          if (resp.body.contains('STATUS') || resp.body.contains('ITEMS')) {
+            return TvDevice(
+              id: 'vizio_$ip',
+              name: 'Vizio SmartCast ($ip)',
+              ip: ip,
+              port: port,
+              platform: TvPlatform.vizioSmartCast,
+              manufacturer: 'Vizio',
+              deviceType: 'Vizio SmartCast TV',
+              discoverySource: DiscoverySource.manual,
+              lastSeen: DateTime.now(),
+            );
+          }
+        }
+      } catch (_) {}
+    }
+    return null;
+  }
+
+  Future<TvDevice?> _probePhilips(String ip) async {
+    // Try JointSpace v1 (HTTP :1925/1/system) and v6 (HTTPS :1926/6/system)
+    final attempts = [
+      (
+        uri: Uri.http('$ip:${AppConstants.philipsJointSpacePort}', '/1/system'),
+        port: AppConstants.philipsJointSpacePort,
+        apiVersion: '1',
+      ),
+      (
+        uri: Uri.https(
+          '$ip:${AppConstants.philipsJointSpaceSecurePort}',
+          '/6/system',
+        ),
+        port: AppConstants.philipsJointSpaceSecurePort,
+        apiVersion: '6',
+      ),
+    ];
+    for (final attempt in attempts) {
+      try {
+        final resp = await networkService.httpGet(
+          attempt.uri,
+          timeout: const Duration(seconds: 2),
+        );
+        if (resp.statusCode == 200 && resp.body.trim().startsWith('{')) {
+          final json = jsonDecode(resp.body) as Map<String, dynamic>;
+          final name = json['name']?.toString() ?? 'Philips Smart TV ($ip)';
+          final model = json['model']?.toString() ?? '';
+          return TvDevice(
+            id: 'philips_${json['serialnumber'] ?? ip}',
+            name: name,
+            ip: ip,
+            port: attempt.port,
+            platform: TvPlatform.philipsJointSpace,
+            manufacturer: 'Philips',
+            modelName: model,
+            deviceType: 'Philips Smart TV',
+            discoverySource: DiscoverySource.manual,
+            lastSeen: DateTime.now(),
+            extraMetadata: {'apiVersion': attempt.apiVersion},
+          );
+        }
+      } catch (_) {}
+    }
+    return null;
   }
 
   Future<TvDevice> _enrichDeviceMetadata(TvDevice device) async {

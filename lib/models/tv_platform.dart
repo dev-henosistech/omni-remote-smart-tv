@@ -30,6 +30,30 @@ enum TvPlatform {
     protocolName: 'Sony JSON-RPC & IRCC-IP SOAP',
     defaultPort: 80,
   ),
+  panasonicViera(
+    displayName: 'Panasonic Viera Smart TV',
+    shortName: 'Panasonic Viera',
+    protocolName: 'Panasonic Viera NRC SOAP (HTTP)',
+    defaultPort: 55000,
+  ),
+  vizioSmartCast(
+    displayName: 'Vizio SmartCast TV',
+    shortName: 'Vizio SmartCast',
+    protocolName: 'Vizio SmartCast REST API (HTTPS)',
+    defaultPort: 7345,
+  ),
+  philipsJointSpace(
+    displayName: 'Philips Smart TV (JointSpace)',
+    shortName: 'Philips JointSpace',
+    protocolName: 'Philips JointSpace REST API',
+    defaultPort: 1925,
+  ),
+  dlnaUpnp(
+    displayName: 'Universal UPnP / DLNA TV',
+    shortName: 'UPnP / DLNA',
+    protocolName: 'UPnP RenderingControl & AVTransport SOAP',
+    defaultPort: 80,
+  ),
   unknown(
     displayName: 'Unsupported / Generic Device',
     shortName: 'Generic',

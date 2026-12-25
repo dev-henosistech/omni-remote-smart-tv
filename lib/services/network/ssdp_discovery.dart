@@ -42,7 +42,9 @@ class SsdpDiscovery {
     'urn:lge-com:service:webos-second-screen:1',
     'urn:samsung.com:device:RemoteControlReceiver:1',
     'urn:schemas-sony-com:service:ScalarWebAPI:1',
+    'urn:panasonic-com:service:p00NetworkControl:1',
     'urn:dial-multiscreen-org:service:dial:1',
+    'urn:schemas-upnp-org:device:MediaRenderer:1',
     'ssdp:all',
   ];
 
@@ -221,7 +223,40 @@ class SsdpDiscovery {
                   '${ssdpResponse.st ?? ''} ${ssdpResponse.server ?? ''} ${ssdpResponse.usn ?? ''}'
               .toLowerCase();
 
-      final platform = _detectPlatform(combined);
+      // Extract UPnP RenderingControl / AVTransport control URLs for DLNA fallback
+      String? renderingControlUrl;
+      String? avTransportUrl;
+      bool hasPanasonicNrcService = false;
+      final locationUri = ssdpResponse.location != null
+          ? Uri.tryParse(ssdpResponse.location!)
+          : null;
+
+      for (final svc in doc.findAllElements('service')) {
+        final sType =
+            svc.findElements('serviceType').firstOrNull?.innerText.trim() ?? '';
+        final cUrl =
+            svc.findElements('controlURL').firstOrNull?.innerText.trim() ?? '';
+        if (sType.toLowerCase().contains('panasonic-com:service:p00networkcontrol')) {
+          hasPanasonicNrcService = true;
+        }
+        if (cUrl.isEmpty) continue;
+        final resolved = _resolveControlUrl(locationUri, ip, cUrl);
+        if (sType.contains('RenderingControl')) {
+          renderingControlUrl = resolved;
+        } else if (sType.contains('AVTransport')) {
+          avTransportUrl = resolved;
+        }
+      }
+
+      var platform = hasPanasonicNrcService
+          ? TvPlatform.panasonicViera
+          : _detectPlatform(combined);
+
+      if (platform == TvPlatform.unknown &&
+          (renderingControlUrl != null || avTransportUrl != null)) {
+        platform = TvPlatform.dlnaUpnp;
+      }
+
       if (platform == TvPlatform.unknown && !_looksLikeTvOrMedia(combined)) {
         return null;
       }
@@ -230,11 +265,15 @@ class SsdpDiscovery {
           ? friendlyName
           : (modelName.isNotEmpty ? modelName : 'Smart TV ($ip)');
 
+      final port = platform == TvPlatform.dlnaUpnp
+          ? (locationUri?.port ?? 80)
+          : platform.defaultPort;
+
       return TvDevice(
         id: udn.isNotEmpty ? udn : '${platform.name}_$ip',
         name: displayName,
         ip: ip,
-        port: platform.defaultPort,
+        port: port,
         platform: platform,
         manufacturer: manufacturer.isNotEmpty
             ? manufacturer
@@ -247,11 +286,28 @@ class SsdpDiscovery {
         extraMetadata: {
           if (ssdpResponse.location != null) 'location': ssdpResponse.location!,
           if (ssdpResponse.server != null) 'server': ssdpResponse.server!,
+          'renderingControlUrl': ?renderingControlUrl,
+          'avTransportUrl': ?avTransportUrl,
         },
       );
     } catch (_) {
       return null;
     }
+  }
+
+  static String _resolveControlUrl(
+    Uri? locationUri,
+    String ip,
+    String controlUrl,
+  ) {
+    if (controlUrl.startsWith('http://') || controlUrl.startsWith('https://')) {
+      return controlUrl;
+    }
+    if (locationUri != null && locationUri.hasAuthority) {
+      return locationUri.resolve(controlUrl).toString();
+    }
+    final path = controlUrl.startsWith('/') ? controlUrl : '/$controlUrl';
+    return 'http://$ip$path';
   }
 
   TvDevice? _classifyFromHeadersOnly(SsdpResponse resp) {
@@ -287,6 +343,27 @@ class SsdpDiscovery {
         lowerCombined.contains('tizen')) {
       return TvPlatform.samsungTizen;
     }
+    if (lowerCombined.contains('panasonic') ||
+        lowerCombined.contains('viera') ||
+        lowerCombined.contains('p00networkcontrol')) {
+      if (lowerCombined.contains('android tv') ||
+          lowerCombined.contains('google tv')) {
+        return TvPlatform.androidTv;
+      }
+      return TvPlatform.panasonicViera;
+    }
+    if (lowerCombined.contains('vizio') ||
+        lowerCombined.contains('smartcast')) {
+      return TvPlatform.vizioSmartCast;
+    }
+    if (lowerCombined.contains('philips') ||
+        lowerCombined.contains('jointspace')) {
+      if (lowerCombined.contains('android tv') ||
+          lowerCombined.contains('google tv')) {
+        return TvPlatform.androidTv;
+      }
+      return TvPlatform.philipsJointSpace;
+    }
     if (lowerCombined.contains('sony') ||
         lowerCombined.contains('bravia') ||
         lowerCombined.contains('scalarwebapi')) {
@@ -295,7 +372,10 @@ class SsdpDiscovery {
     if (lowerCombined.contains('android tv') ||
         lowerCombined.contains('google tv') ||
         lowerCombined.contains('chromecast') ||
-        lowerCombined.contains('nvidia shield')) {
+        lowerCombined.contains('nvidia shield') ||
+        lowerCombined.contains('xiaomi') ||
+        lowerCombined.contains('mi tv') ||
+        lowerCombined.contains('oneplus tv')) {
       return TvPlatform.androidTv;
     }
     return TvPlatform.unknown;
@@ -306,7 +386,11 @@ class SsdpDiscovery {
         lower.contains('television') ||
         lower.contains('mediarenderer') ||
         lower.contains('dial-multiscreen') ||
-        lower.contains('set-top');
+        lower.contains('set-top') ||
+        lower.contains('hisense') ||
+        lower.contains('tcl') ||
+        lower.contains('toshiba') ||
+        lower.contains('sharp');
   }
 
   static String _defaultManufacturer(TvPlatform platform) {
@@ -321,6 +405,14 @@ class SsdpDiscovery {
         return 'Roku';
       case TvPlatform.sonyBravia:
         return 'Sony';
+      case TvPlatform.panasonicViera:
+        return 'Panasonic';
+      case TvPlatform.vizioSmartCast:
+        return 'Vizio';
+      case TvPlatform.philipsJointSpace:
+        return 'Philips';
+      case TvPlatform.dlnaUpnp:
+        return 'UPnP / DLNA Device';
       case TvPlatform.unknown:
         return 'Unknown';
     }
@@ -328,8 +420,11 @@ class SsdpDiscovery {
 
   static String _friendlyDeviceType(String upnpType, TvPlatform platform) {
     if (platform == TvPlatform.roku) return 'Roku TV / Player';
+    if (platform == TvPlatform.panasonicViera) return 'Panasonic Viera Smart TV';
+    if (platform == TvPlatform.vizioSmartCast) return 'Vizio SmartCast TV';
+    if (platform == TvPlatform.philipsJointSpace) return 'Philips Smart TV';
     if (upnpType.toLowerCase().contains('mediarenderer')) {
-      return 'Smart TV (Media Renderer)';
+      return 'Smart TV (UPnP / DLNA)';
     }
     if (upnpType.toLowerCase().contains('dial')) {
       return 'Smart TV (DIAL)';

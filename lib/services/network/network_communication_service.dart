@@ -64,6 +64,21 @@ class NetworkCommunicationService {
     );
   }
 
+  Future<HttpResponseData> httpPut(
+    Uri uri, {
+    Map<String, String>? headers,
+    String? body,
+    Duration timeout = AppConstants.defaultCommandTimeout,
+  }) async {
+    return _httpRequest(
+      'PUT',
+      uri,
+      headers: headers,
+      body: body,
+      timeout: timeout,
+    );
+  }
+
   Future<HttpResponseData> _httpRequest(
     String method,
     Uri uri, {

@@ -35,6 +35,7 @@
 		<string>_airplay._tcp</string>
 		<string>_samsungmsf._tcp</string>
 		<string>_lg-smart-tv._tcp</string>
+		<string>_viziocast._tcp</string>
 		<string>_roku._tcp</string>
 		<string>_http._tcp</string>
 	</array>

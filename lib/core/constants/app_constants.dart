@@ -23,6 +23,10 @@ class AppConstants {
   static const int lgWssPort = 3001;
   static const int rokuEcpPort = 8060;
   static const int sonyBraviaPort = 80;
+  static const int panasonicVieraPort = 55000;
+  static const int vizioSmartCastPort = 7345;
+  static const int philipsJointSpacePort = 1925;
+  static const int philipsJointSpaceSecurePort = 1926;
   static const int wolPort = 9;
 
   // Timeouts

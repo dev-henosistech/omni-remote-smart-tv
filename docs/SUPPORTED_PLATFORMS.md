@@ -11,6 +11,10 @@ OmniRemote uses **documented, authorized local-network control protocols** direc
 | **LG Smart TV (webOS)** | SSDP (`webos-second-screen:1`) + mDNS (`_lg-smart-tv._tcp`) | SSAP WebSocket (`wss://:3001` / `ws://:3000`) + Pointer Socket | 8-digit PIN or TV "Accept" prompt -> `client-key` | **Yes** (Native cursor & 2-finger scroll) | Yes (`com.webos.service.ime`) | Yes (`listLaunchPoints`) | Wake-on-LAN ("Mobile TV On") |
 | **Roku TV / Streaming Players** | SSDP (`roku:ecp`) | HTTP / XML ECP (`:8060`) | None (LAN ECP; requires Network Access enabled) | Swipe D-Pad only | Yes (`Lit_<char>`) | Yes (`/query/apps`) | ECP `PowerOn` + WoL |
 | **Sony Bravia (2015+)** | SSDP (`ScalarWebAPI:1`) | HTTP JSON-RPC + IRCC-IP SOAP (`:80`) | 4-digit PIN (Auth Cookie) or Pre-Shared Key | Swipe D-Pad only | Yes (`setTextForm`) | Yes (`getApplicationList`) | `setPowerStatus` + WoL |
+| **Panasonic Viera Smart TV** | SSDP (`p00NetworkControl:1`) | NRC SOAP (`:55000/nrc/control_0`) + UPnP Volume | None on classic NRC (enable TV Remote in TV settings) | Swipe D-Pad only | Yes (`X_SendString`) | Yes (`X_GetAppList`) | Wake-on-LAN ("Powered On by Apps") |
+| **Vizio SmartCast TV** | mDNS (`_viziocast._tcp`) + SSDP | HTTPS REST API (`:7345` / `:9000`) | 4-digit PIN (`/pairing/start` -> `AUTH_TOKEN`) | Swipe D-Pad only | Not exposed by TV API | Curated shortcuts | Network Power On + WoL |
+| **Philips Smart TV (JointSpace)** | SSDP + HTTP/HTTPS probe | JointSpace REST (`:1925/1/` & `:1926/6/`) | None on v1 (Android TV v2 recommended for Google TV models) | Swipe D-Pad only | Not exposed on v1 | Yes (`/applications`) | Wake-on-LAN |
+| **Universal UPnP / DLNA TV** *(Hisense, TCL, Xiaomi, Vu, Sharp, Toshiba, etc.)* | SSDP (`MediaRenderer:1`) | UPnP `RenderingControl:1` & `AVTransport:1` SOAP | None (standard UPnP LAN) | Not supported by UPnP | Not supported by UPnP | Not supported by UPnP | Wake-on-LAN (if MAC set) |
 
 ---
 

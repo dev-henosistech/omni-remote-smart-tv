@@ -11,10 +11,14 @@ import 'package:smart_tv_remote/models/tv_device.dart';
 import 'package:smart_tv_remote/models/tv_platform.dart';
 import 'package:smart_tv_remote/services/network/network_communication_service.dart';
 import 'package:smart_tv_remote/services/protocols/android_tv_remote_v2_adapter.dart';
+import 'package:smart_tv_remote/services/protocols/dlna_upnp_adapter.dart';
 import 'package:smart_tv_remote/services/protocols/lg_webos_adapter.dart';
+import 'package:smart_tv_remote/services/protocols/panasonic_viera_adapter.dart';
+import 'package:smart_tv_remote/services/protocols/philips_jointspace_adapter.dart';
 import 'package:smart_tv_remote/services/protocols/roku_ecp_adapter.dart';
 import 'package:smart_tv_remote/services/protocols/samsung_tizen_adapter.dart';
 import 'package:smart_tv_remote/services/protocols/sony_bravia_adapter.dart';
+import 'package:smart_tv_remote/services/protocols/vizio_smartcast_adapter.dart';
 import 'package:smart_tv_remote/services/storage/secure_token_storage.dart';
 
 void main() {
@@ -563,6 +567,261 @@ void main() {
       final apps = await adapter.fetchInstalledApps();
       expect(apps.single.name, 'YouTube');
       expect(receivedSoap.single, contains('AAAAAQAAAAEAAAASAw=='));
+    });
+  });
+
+  group('Panasonic Viera real NRC SOAP + RenderingControl protocol', () {
+    test('verifies /nrc/ddd.xml, reads volume, sends NRC keys, text, and launches apps', () async {
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(server.close);
+
+      final soapBodies = <String>[];
+
+      server.listen((req) async {
+        final body = await utf8.decoder.bind(req).join();
+        if (req.uri.path == '/nrc/ddd.xml') {
+          req.response
+            ..statusCode = 200
+            ..write('''
+<root><device>
+  <friendlyName>Panasonic VIERA 55</friendlyName>
+  <manufacturer>Panasonic</manufacturer>
+  <modelName>TH-55GX650</modelName>
+</device></root>
+''');
+        } else if (req.uri.path == '/dmr/control_0') {
+          if (body.contains('GetVolume')) {
+            req.response
+              ..statusCode = 200
+              ..write('<CurrentVolume>35</CurrentVolume>');
+          } else {
+            req.response
+              ..statusCode = 200
+              ..write('<CurrentMute>0</CurrentMute>');
+          }
+        } else if (req.uri.path == '/nrc/control_0') {
+          soapBodies.add(body);
+          if (body.contains('X_GetAppList')) {
+            req.response
+              ..statusCode = 200
+              ..write(
+                "<X_AppList>'vc_app'product_id=0010000200000001'Netflix'0'</X_AppList>",
+              );
+          } else {
+            req.response.statusCode = 200;
+          }
+        }
+        await req.response.close();
+      });
+
+      final adapter = PanasonicVieraAdapter(
+        device: TvDevice(
+          id: 'panasonic_test',
+          name: 'Panasonic',
+          ip: server.address.address,
+          port: server.port,
+          platform: TvPlatform.panasonicViera,
+          manufacturer: 'Panasonic',
+        ),
+        networkService: net,
+        logger: logger,
+      );
+      addTearDown(adapter.dispose);
+
+      await adapter.connect();
+      expect(adapter.isConnected, isTrue);
+      expect(adapter.device.name, 'Panasonic VIERA 55');
+
+      await adapter.sendCommand(RemoteCommand.volumeUp);
+      await adapter.sendText('news', submitAfter: true);
+      final apps = await adapter.fetchInstalledApps();
+      expect(apps.single.name, 'Netflix');
+      await adapter.launchApp('0010000200000001');
+
+      final joined = soapBodies.join('\n');
+      expect(joined, contains('NRC_VOLUP-ONOFF'));
+      expect(joined, contains('<X_String>news</X_String>'));
+      expect(joined, contains('NRC_ENTER-ONOFF'));
+      expect(joined, contains('product_id=0010000200000001'));
+    });
+  });
+
+  group('Vizio SmartCast real REST PIN pairing & key commands', () {
+    test('completes 4-digit PIN pairing and dispatches key_command and app launch', () async {
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(server.close);
+
+      final received = <String>[];
+
+      server.listen((req) async {
+        final body = await utf8.decoder.bind(req).join();
+        received.add('${req.method} ${req.uri.path} $body');
+        if (req.uri.path == '/pairing/start') {
+          req.response
+            ..statusCode = 200
+            ..write(jsonEncode({
+              'STATUS': {'RESULT': 'SUCCESS'},
+              'ITEM': {'PAIRING_REQ_TOKEN': 771122},
+            }));
+        } else if (req.uri.path == '/pairing/pair') {
+          req.response
+            ..statusCode = 200
+            ..write(jsonEncode({
+              'STATUS': {'RESULT': 'SUCCESS'},
+              'ITEM': {'AUTH_TOKEN': 'VIZIO_AUTH_999'},
+            }));
+        } else if (req.uri.path == '/state/device/power_mode') {
+          req.response
+            ..statusCode = 200
+            ..write(jsonEncode({
+              'STATUS': {'RESULT': 'SUCCESS'},
+              'ITEMS': [
+                {'VALUE': 1},
+              ],
+            }));
+        } else {
+          req.response
+            ..statusCode = 200
+            ..write(jsonEncode({'STATUS': {'RESULT': 'SUCCESS'}}));
+        }
+        await req.response.close();
+      });
+
+      final adapter = VizioSmartCastAdapter(
+        device: TvDevice(
+          id: 'vizio_test',
+          name: 'Vizio M-Series',
+          ip: server.address.address,
+          port: server.port,
+          platform: TvPlatform.vizioSmartCast,
+          manufacturer: 'Vizio',
+        ),
+        networkService: net,
+        logger: logger,
+        useHttpForTesting: true,
+      );
+      addTearDown(adapter.dispose);
+
+      final p1 = await adapter.startPairing();
+      expect(p1.completed, isFalse);
+      expect(p1.pinLength, 4);
+
+      final p2 = await adapter.submitPairingCredential('4321');
+      expect(p2.completed, isTrue);
+      expect(p2.token, 'VIZIO_AUTH_999');
+
+      await adapter.sendCommand(RemoteCommand.volumeUp);
+      await adapter.launchApp('5:1');
+      final all = received.join('\n');
+      expect(all, contains('"CODESET":5,"CODE":1'));
+      expect(all, contains('"APP_ID":"1","NAME_SPACE":5'));
+    });
+  });
+
+  group('Philips JointSpace real REST protocol', () {
+    test('connects to /1/system, reads volume, and sends /1/input/key', () async {
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(server.close);
+
+      final keysSent = <String>[];
+
+      server.listen((req) async {
+        final body = await utf8.decoder.bind(req).join();
+        if (req.uri.path == '/1/system') {
+          req.response
+            ..statusCode = 200
+            ..write(jsonEncode({'name': 'Philips Ambilight', 'model': '55OLED807'}));
+        } else if (req.uri.path == '/1/audio/volume') {
+          req.response
+            ..statusCode = 200
+            ..write(jsonEncode({'current': 22, 'max': 60, 'muted': false}));
+        } else if (req.uri.path == '/1/input/key') {
+          keysSent.add(body);
+          req.response.statusCode = 200;
+        }
+        await req.response.close();
+      });
+
+      final adapter = PhilipsJointSpaceAdapter(
+        device: TvDevice(
+          id: 'philips_test',
+          name: 'Philips',
+          ip: server.address.address,
+          port: server.port,
+          platform: TvPlatform.philipsJointSpace,
+          manufacturer: 'Philips',
+        ),
+        networkService: net,
+        logger: logger,
+      );
+      addTearDown(adapter.dispose);
+
+      await adapter.connect();
+      expect(adapter.isConnected, isTrue);
+      expect(adapter.device.name, 'Philips Ambilight');
+      await adapter.sendCommand(RemoteCommand.dpadUp);
+      expect(keysSent.single, contains('CursorUp'));
+    });
+  });
+
+  group('Universal UPnP / DLNA MediaRenderer SOAP protocol', () {
+    test('controls volume, mute, and playback and rejects unsupported D-Pad keys', () async {
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(server.close);
+
+      final actions = <String>[];
+
+      server.listen((req) async {
+        final body = await utf8.decoder.bind(req).join();
+        final action = req.headers.value('soapaction') ?? '';
+        actions.add('$action|$body');
+        if (action.contains('GetVolume')) {
+          req.response
+            ..statusCode = 200
+            ..write('<CurrentVolume>25</CurrentVolume>');
+        } else if (action.contains('GetMute')) {
+          req.response
+            ..statusCode = 200
+            ..write('<CurrentMute>0</CurrentMute>');
+        } else {
+          req.response.statusCode = 200;
+        }
+        await req.response.close();
+      });
+
+      final base = 'http://${server.address.address}:${server.port}';
+      final adapter = DlnaUpnpAdapter(
+        device: TvDevice(
+          id: 'dlna_test',
+          name: 'Hisense Smart TV',
+          ip: server.address.address,
+          port: server.port,
+          platform: TvPlatform.dlnaUpnp,
+          manufacturer: 'Hisense',
+          extraMetadata: {
+            'renderingControlUrl': '$base/upnp/RenderingControl',
+            'avTransportUrl': '$base/upnp/AVTransport',
+          },
+        ),
+        networkService: net,
+        logger: logger,
+      );
+      addTearDown(adapter.dispose);
+
+      await adapter.connect();
+      await adapter.sendCommand(RemoteCommand.volumeUp);
+      await adapter.sendCommand(RemoteCommand.muteToggle);
+      await adapter.sendCommand(RemoteCommand.pause);
+
+      final log = actions.join('\n');
+      expect(log, contains('<DesiredVolume>28</DesiredVolume>'));
+      expect(log, contains('<DesiredMute>1</DesiredMute>'));
+      expect(log, contains('AVTransport:1#Pause'));
+
+      await expectLater(
+        () => adapter.sendCommand(RemoteCommand.dpadUp),
+        throwsA(isA<UnsupportedFeatureException>()),
+      );
     });
   });
 }

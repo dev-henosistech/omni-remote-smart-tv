@@ -39,6 +39,7 @@ class MdnsDiscovery {
     '_googlecast._tcp.local',
     '_samsungmsf._tcp.local',
     '_lg-smart-tv._tcp.local',
+    '_viziocast._tcp.local',
     '_airplay._tcp.local',
   ];
 
@@ -307,6 +308,10 @@ class MdnsDiscovery {
       platform = TvPlatform.lgWebOs;
       manufacturer = 'LG Electronics';
       deviceType = 'LG webOS Smart TV';
+    } else if (svc.contains('_viziocast._tcp')) {
+      platform = TvPlatform.vizioSmartCast;
+      manufacturer = 'Vizio';
+      deviceType = 'Vizio SmartCast TV';
     } else if (svc.contains('_airplay._tcp')) {
       final model = (rec.txt['model'] ?? '').toLowerCase();
       if (model.contains('samsung')) {
@@ -321,6 +326,15 @@ class MdnsDiscovery {
       } else if (model.contains('roku')) {
         platform = TvPlatform.roku;
         manufacturer = 'Roku';
+      } else if (model.contains('vizio')) {
+        platform = TvPlatform.vizioSmartCast;
+        manufacturer = 'Vizio';
+      } else if (model.contains('panasonic')) {
+        platform = TvPlatform.panasonicViera;
+        manufacturer = 'Panasonic';
+      } else if (model.contains('philips')) {
+        platform = TvPlatform.philipsJointSpace;
+        manufacturer = 'Philips';
       } else {
         return null;
       }

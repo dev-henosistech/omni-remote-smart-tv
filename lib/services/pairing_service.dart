@@ -201,6 +201,7 @@ class PairingService {
   PairingMethod _defaultMethodFor(TvPlatform platform, {required bool preferPin}) {
     switch (platform) {
       case TvPlatform.androidTv:
+      case TvPlatform.vizioSmartCast:
         return PairingMethod.pinEntry;
       case TvPlatform.samsungTizen:
         return PairingMethod.tvOnScreenApproval;
@@ -211,6 +212,9 @@ class PairingService {
       case TvPlatform.sonyBravia:
         return preferPin ? PairingMethod.pinEntry : PairingMethod.preSharedKey;
       case TvPlatform.roku:
+      case TvPlatform.panasonicViera:
+      case TvPlatform.philipsJointSpace:
+      case TvPlatform.dlnaUpnp:
       case TvPlatform.unknown:
         return PairingMethod.none;
     }
@@ -232,6 +236,14 @@ class PairingService {
           return 'Enter your Sony Bravia Pre-Shared Key (configured in TV IP Control settings).';
         }
         return 'Requesting a 4-digit pairing PIN on your Sony Bravia TV screen...';
+      case TvPlatform.vizioSmartCast:
+        return 'Requesting a 4-digit pairing PIN at the top of your Vizio SmartCast TV screen...';
+      case TvPlatform.panasonicViera:
+        return 'Connecting to Panasonic Viera Network Remote Control over your local Wi-Fi...';
+      case TvPlatform.philipsJointSpace:
+        return 'Connecting to Philips JointSpace TV over your local Wi-Fi...';
+      case TvPlatform.dlnaUpnp:
+        return 'Connecting to UPnP / DLNA Smart TV over your local Wi-Fi...';
       case TvPlatform.roku:
         return 'Connecting directly to Roku ECP over your local Wi-Fi network...';
       case TvPlatform.unknown:

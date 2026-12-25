@@ -5,11 +5,15 @@ import '../../models/tv_platform.dart';
 import '../network/network_communication_service.dart';
 import '../storage/secure_token_storage.dart';
 import 'android_tv_remote_v2_adapter.dart';
+import 'dlna_upnp_adapter.dart';
 import 'lg_webos_adapter.dart';
+import 'panasonic_viera_adapter.dart';
+import 'philips_jointspace_adapter.dart';
 import 'roku_ecp_adapter.dart';
 import 'samsung_tizen_adapter.dart';
 import 'sony_bravia_adapter.dart';
 import 'tv_protocol_adapter.dart';
+import 'vizio_smartcast_adapter.dart';
 
 /// Factory creating the platform-specific [TvProtocolAdapter] for a [TvDevice].
 class ProtocolAdapterFactory {
@@ -52,6 +56,30 @@ class ProtocolAdapterFactory {
         );
       case TvPlatform.sonyBravia:
         return SonyBraviaAdapter(
+          device: device,
+          networkService: networkService,
+          logger: logger,
+        );
+      case TvPlatform.panasonicViera:
+        return PanasonicVieraAdapter(
+          device: device,
+          networkService: networkService,
+          logger: logger,
+        );
+      case TvPlatform.vizioSmartCast:
+        return VizioSmartCastAdapter(
+          device: device,
+          networkService: networkService,
+          logger: logger,
+        );
+      case TvPlatform.philipsJointSpace:
+        return PhilipsJointSpaceAdapter(
+          device: device,
+          networkService: networkService,
+          logger: logger,
+        );
+      case TvPlatform.dlnaUpnp:
+        return DlnaUpnpAdapter(
           device: device,
           networkService: networkService,
           logger: logger,

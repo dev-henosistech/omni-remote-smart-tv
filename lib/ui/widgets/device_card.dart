@@ -216,6 +216,14 @@ class DeviceCard extends StatelessWidget {
         return const Color(0xFFA78BFA);
       case TvPlatform.sonyBravia:
         return const Color(0xFFFBBF24);
+      case TvPlatform.panasonicViera:
+        return const Color(0xFF38BDF8);
+      case TvPlatform.vizioSmartCast:
+        return const Color(0xFFFB923C);
+      case TvPlatform.philipsJointSpace:
+        return const Color(0xFF2DD4BF);
+      case TvPlatform.dlnaUpnp:
+        return const Color(0xFFC084FC);
       case TvPlatform.unknown:
         return AppTheme.textMuted;
     }

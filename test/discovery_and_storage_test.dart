@@ -53,6 +53,73 @@ void main() {
       expect(device.udn, 'uuid:1111-2222');
       expect(device.port, 8002);
     });
+
+    test('parses Panasonic Viera NRC XML and generic DLNA RenderingControl XML', () {
+      final panasonicResp = SsdpDiscovery.parseResponse(
+        'HTTP/1.1 200 OK\r\n'
+        'LOCATION: http://192.168.1.60:55000/nrc/ddd.xml\r\n'
+        'ST: urn:panasonic-com:service:p00NetworkControl:1\r\n\r\n',
+        '192.168.1.60',
+      )!;
+      const panasonicXml = '''
+<root><device>
+  <friendlyName>VIERA 55</friendlyName>
+  <manufacturer>Panasonic</manufacturer>
+  <modelName>TH-55GX</modelName>
+  <serviceList><service>
+    <serviceType>urn:panasonic-com:service:p00NetworkControl:1</serviceType>
+    <controlURL>/nrc/control_0</controlURL>
+  </service></serviceList>
+</device></root>
+''';
+      final pana = SsdpDiscovery.parseUpnpDescriptionXml(
+        xmlBody: panasonicXml,
+        ip: '192.168.1.60',
+        ssdpResponse: panasonicResp,
+      );
+      expect(pana, isNotNull);
+      expect(pana!.platform, TvPlatform.panasonicViera);
+      expect(pana.port, 55000);
+
+      final dlnaResp = SsdpDiscovery.parseResponse(
+        'HTTP/1.1 200 OK\r\n'
+        'LOCATION: http://192.168.1.70:38400/description.xml\r\n'
+        'ST: urn:schemas-upnp-org:device:MediaRenderer:1\r\n\r\n',
+        '192.168.1.70',
+      )!;
+      const dlnaXml = '''
+<root><device>
+  <deviceType>urn:schemas-upnp-org:device:MediaRenderer:1</deviceType>
+  <friendlyName>Hisense Bedroom TV</friendlyName>
+  <manufacturer>Hisense</manufacturer>
+  <serviceList>
+    <service>
+      <serviceType>urn:schemas-upnp-org:service:RenderingControl:1</serviceType>
+      <controlURL>/upnp/control/RenderingControl1</controlURL>
+    </service>
+    <service>
+      <serviceType>urn:schemas-upnp-org:service:AVTransport:1</serviceType>
+      <controlURL>/upnp/control/AVTransport1</controlURL>
+    </service>
+  </serviceList>
+</device></root>
+''';
+      final dlna = SsdpDiscovery.parseUpnpDescriptionXml(
+        xmlBody: dlnaXml,
+        ip: '192.168.1.70',
+        ssdpResponse: dlnaResp,
+      );
+      expect(dlna, isNotNull);
+      expect(dlna!.platform, TvPlatform.dlnaUpnp);
+      expect(
+        dlna.extraMetadata['renderingControlUrl'],
+        'http://192.168.1.70:38400/upnp/control/RenderingControl1',
+      );
+      expect(
+        dlna.extraMetadata['avTransportUrl'],
+        'http://192.168.1.70:38400/upnp/control/AVTransport1',
+      );
+    });
   });
 
   group('mDNS / Bonjour wire packet codec', () {
