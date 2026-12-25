@@ -11,6 +11,7 @@ import '../../models/remote_command.dart';
 import '../../models/tv_app.dart';
 import '../../models/tv_capability.dart';
 import '../../models/tv_device.dart';
+import '../../models/tv_input_source.dart';
 import '../network/network_communication_service.dart';
 import 'tv_protocol_adapter.dart';
 
@@ -64,6 +65,7 @@ class RokuEcpAdapter extends TvProtocolAdapter {
     TvCapability.dpadNavigation,
     TvCapability.mediaControls,
     TvCapability.inputSource,
+    TvCapability.inputSourceList,
     TvCapability.infoButton,
     TvCapability.voiceSearch,
     TvCapability.touchpadSwipe,
@@ -322,6 +324,32 @@ class RokuEcpAdapter extends TvProtocolAdapter {
     }
   }
 
+  @override
+  Future<List<TvInputSource>> fetchInputSources() async => const [
+    TvInputSource(id: 'InputHDMI1', label: 'HDMI 1'),
+    TvInputSource(id: 'InputHDMI2', label: 'HDMI 2'),
+    TvInputSource(id: 'InputHDMI3', label: 'HDMI 3'),
+    TvInputSource(id: 'InputHDMI4', label: 'HDMI 4'),
+    TvInputSource(id: 'InputTuner', label: 'Live TV / Antenna'),
+    TvInputSource(id: 'InputAV1', label: 'AV Input'),
+  ];
+
+  @override
+  Future<void> selectInputSource(String inputId) async {
+    if (!_connected) {
+      throw const TvConnectionException('Not connected to Roku device.');
+    }
+    final resp = await networkService.httpPost(
+      _ecpUri('/keypress/$inputId'),
+      timeout: AppConstants.defaultCommandTimeout,
+    );
+    if (resp.statusCode < 200 || resp.statusCode >= 300) {
+      throw CommandExecutionException(
+        'Failed switching Roku input to $inputId (HTTP ${resp.statusCode}).',
+      );
+    }
+  }
+
   String? _mapCommandToRokuKey(RemoteCommand cmd) {
     switch (cmd) {
       case RemoteCommand.powerToggle:
@@ -381,6 +409,30 @@ class RokuEcpAdapter extends TvProtocolAdapter {
         return 'Backspace';
       case RemoteCommand.enter:
         return 'Enter';
+      case RemoteCommand.digit0:
+        return 'Lit_0';
+      case RemoteCommand.digit1:
+        return 'Lit_1';
+      case RemoteCommand.digit2:
+        return 'Lit_2';
+      case RemoteCommand.digit3:
+        return 'Lit_3';
+      case RemoteCommand.digit4:
+        return 'Lit_4';
+      case RemoteCommand.digit5:
+        return 'Lit_5';
+      case RemoteCommand.digit6:
+        return 'Lit_6';
+      case RemoteCommand.digit7:
+        return 'Lit_7';
+      case RemoteCommand.digit8:
+        return 'Lit_8';
+      case RemoteCommand.digit9:
+        return 'Lit_9';
+      case RemoteCommand.colorRed:
+      case RemoteCommand.colorGreen:
+      case RemoteCommand.colorYellow:
+      case RemoteCommand.colorBlue:
       case RemoteCommand.tvGuide:
       case RemoteCommand.subtitles:
         return null;

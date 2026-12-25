@@ -6,6 +6,7 @@ import '../network/network_communication_service.dart';
 import '../storage/secure_token_storage.dart';
 import 'android_tv_remote_v2_adapter.dart';
 import 'dlna_upnp_adapter.dart';
+import 'fire_tv_adb_adapter.dart';
 import 'lg_webos_adapter.dart';
 import 'panasonic_viera_adapter.dart';
 import 'philips_jointspace_adapter.dart';
@@ -76,6 +77,13 @@ class ProtocolAdapterFactory {
         return PhilipsJointSpaceAdapter(
           device: device,
           networkService: networkService,
+          logger: logger,
+        );
+      case TvPlatform.fireTvAdb:
+        return FireTvAdbAdapter(
+          device: device,
+          networkService: networkService,
+          secureStorage: secureStorage,
           logger: logger,
         );
       case TvPlatform.dlnaUpnp:

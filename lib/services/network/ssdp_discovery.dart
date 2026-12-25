@@ -369,6 +369,13 @@ class SsdpDiscovery {
         lowerCombined.contains('scalarwebapi')) {
       return TvPlatform.sonyBravia;
     }
+    if (lowerCombined.contains('fire tv') ||
+        lowerCombined.contains('firetv') ||
+        lowerCombined.contains('aftb') ||
+        lowerCombined.contains('aftm') ||
+        lowerCombined.contains('amazon')) {
+      return TvPlatform.fireTvAdb;
+    }
     if (lowerCombined.contains('android tv') ||
         lowerCombined.contains('google tv') ||
         lowerCombined.contains('chromecast') ||
@@ -411,6 +418,8 @@ class SsdpDiscovery {
         return 'Vizio';
       case TvPlatform.philipsJointSpace:
         return 'Philips';
+      case TvPlatform.fireTvAdb:
+        return 'Amazon / Fire TV';
       case TvPlatform.dlnaUpnp:
         return 'UPnP / DLNA Device';
       case TvPlatform.unknown:

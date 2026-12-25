@@ -92,6 +92,8 @@ class AndroidTvRemoteV2Adapter extends TvProtocolAdapter {
     TvCapability.volumeControl,
     TvCapability.volumeFeedback,
     TvCapability.channelControl,
+    TvCapability.numericKeypad,
+    TvCapability.colorKeys,
     TvCapability.dpadNavigation,
     TvCapability.mediaControls,
     TvCapability.inputSource,
@@ -685,6 +687,34 @@ class AndroidTvRemoteV2Adapter extends TvProtocolAdapter {
         return 175; // KEYCODE_CAPTIONS
       case RemoteCommand.voiceSearch:
         return 219; // KEYCODE_ASSIST
+      case RemoteCommand.digit0:
+        return 7;
+      case RemoteCommand.digit1:
+        return 8;
+      case RemoteCommand.digit2:
+        return 9;
+      case RemoteCommand.digit3:
+        return 10;
+      case RemoteCommand.digit4:
+        return 11;
+      case RemoteCommand.digit5:
+        return 12;
+      case RemoteCommand.digit6:
+        return 13;
+      case RemoteCommand.digit7:
+        return 14;
+      case RemoteCommand.digit8:
+        return 15;
+      case RemoteCommand.digit9:
+        return 16;
+      case RemoteCommand.colorRed:
+        return 183; // KEYCODE_PROG_RED
+      case RemoteCommand.colorGreen:
+        return 184; // KEYCODE_PROG_GREEN
+      case RemoteCommand.colorYellow:
+        return 185; // KEYCODE_PROG_YELLOW
+      case RemoteCommand.colorBlue:
+        return 186; // KEYCODE_PROG_BLUE
       case RemoteCommand.backspace:
         return 67; // KEYCODE_DEL
       case RemoteCommand.enter:

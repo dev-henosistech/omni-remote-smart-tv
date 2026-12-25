@@ -6,6 +6,7 @@ import '../models/remote_command.dart';
 import '../models/tv_app.dart';
 import '../models/tv_capability.dart';
 import '../models/tv_device.dart';
+import '../models/tv_input_source.dart';
 import 'network/network_communication_service.dart';
 import 'protocols/tv_protocol_adapter.dart';
 import 'tv_connection_manager.dart';
@@ -138,6 +139,29 @@ class RemoteCommandService {
         dx < 0 ? RemoteCommand.dpadRight : RemoteCommand.dpadLeft,
       );
     }
+  }
+
+  Future<void> setVolume(int level) async {
+    final adapter = _requireAdapter();
+    if (!adapter.capabilities.contains(TvCapability.volumeAbsolute)) {
+      throw UnsupportedFeatureException(
+        '${adapter.device.platform.displayName} does not support setting an exact volume level.',
+        featureName: 'Direct Volume Slider',
+        platformName: adapter.device.platform.displayName,
+      );
+    }
+    await adapter.setVolume(level);
+  }
+
+  Future<List<TvInputSource>> fetchInputSources() async {
+    final adapter = _requireAdapter();
+    return adapter.fetchInputSources();
+  }
+
+  Future<void> selectInputSource(String inputId) async {
+    final adapter = _requireAdapter();
+    await _haptic(heavy: true);
+    await adapter.selectInputSource(inputId);
   }
 
   Future<List<TvApp>> fetchInstalledApps() async {

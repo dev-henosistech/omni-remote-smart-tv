@@ -64,6 +64,7 @@ class VizioSmartCastAdapter extends TvProtocolAdapter {
     TvCapability.powerOnWol,
     TvCapability.volumeControl,
     TvCapability.channelControl,
+    TvCapability.numericKeypad,
     TvCapability.dpadNavigation,
     TvCapability.mediaControls,
     TvCapability.inputSource,
@@ -368,6 +369,16 @@ class VizioSmartCastAdapter extends TvProtocolAdapter {
     RemoteCommand.inputSource: (codeset: 7, code: 1),
     RemoteCommand.info: (codeset: 4, code: 6),
     RemoteCommand.subtitles: (codeset: 4, code: 4),
+    RemoteCommand.digit0: (codeset: 0, code: 48),
+    RemoteCommand.digit1: (codeset: 0, code: 49),
+    RemoteCommand.digit2: (codeset: 0, code: 50),
+    RemoteCommand.digit3: (codeset: 0, code: 51),
+    RemoteCommand.digit4: (codeset: 0, code: 52),
+    RemoteCommand.digit5: (codeset: 0, code: 53),
+    RemoteCommand.digit6: (codeset: 0, code: 54),
+    RemoteCommand.digit7: (codeset: 0, code: 55),
+    RemoteCommand.digit8: (codeset: 0, code: 56),
+    RemoteCommand.digit9: (codeset: 0, code: 57),
   };
 
   @override

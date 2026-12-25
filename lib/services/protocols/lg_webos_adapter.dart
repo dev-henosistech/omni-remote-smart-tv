@@ -11,6 +11,7 @@ import '../../models/remote_command.dart';
 import '../../models/tv_app.dart';
 import '../../models/tv_capability.dart';
 import '../../models/tv_device.dart';
+import '../../models/tv_input_source.dart';
 import '../network/network_communication_service.dart';
 import 'tv_protocol_adapter.dart';
 
@@ -90,10 +91,14 @@ class LgWebOsAdapter extends TvProtocolAdapter {
     TvCapability.powerOnWol,
     TvCapability.volumeControl,
     TvCapability.volumeFeedback,
+    TvCapability.volumeAbsolute,
     TvCapability.channelControl,
+    TvCapability.numericKeypad,
+    TvCapability.colorKeys,
     TvCapability.dpadNavigation,
     TvCapability.mediaControls,
     TvCapability.inputSource,
+    TvCapability.inputSourceList,
     TvCapability.tvGuide,
     TvCapability.infoButton,
     TvCapability.subtitles,
@@ -581,6 +586,48 @@ class LgWebOsAdapter extends TvProtocolAdapter {
       case RemoteCommand.enter:
         await _sendSsapRequest('ssap://com.webos.service.ime/sendEnterKey');
         return;
+      case RemoteCommand.digit0:
+        await _sendPointerButton('0');
+        return;
+      case RemoteCommand.digit1:
+        await _sendPointerButton('1');
+        return;
+      case RemoteCommand.digit2:
+        await _sendPointerButton('2');
+        return;
+      case RemoteCommand.digit3:
+        await _sendPointerButton('3');
+        return;
+      case RemoteCommand.digit4:
+        await _sendPointerButton('4');
+        return;
+      case RemoteCommand.digit5:
+        await _sendPointerButton('5');
+        return;
+      case RemoteCommand.digit6:
+        await _sendPointerButton('6');
+        return;
+      case RemoteCommand.digit7:
+        await _sendPointerButton('7');
+        return;
+      case RemoteCommand.digit8:
+        await _sendPointerButton('8');
+        return;
+      case RemoteCommand.digit9:
+        await _sendPointerButton('9');
+        return;
+      case RemoteCommand.colorRed:
+        await _sendPointerButton('RED');
+        return;
+      case RemoteCommand.colorGreen:
+        await _sendPointerButton('GREEN');
+        return;
+      case RemoteCommand.colorYellow:
+        await _sendPointerButton('YELLOW');
+        return;
+      case RemoteCommand.colorBlue:
+        await _sendPointerButton('BLUE');
+        return;
       case RemoteCommand.powerOn:
         return;
       case RemoteCommand.voiceSearch:
@@ -590,6 +637,52 @@ class LgWebOsAdapter extends TvProtocolAdapter {
           platformName: _device.platform.displayName,
         );
     }
+  }
+
+  @override
+  Future<void> setVolume(int level) async {
+    if (!isConnected) {
+      throw const TvConnectionException('Not connected to LG webOS TV.');
+    }
+    final clamped = level.clamp(0, 100);
+    await _sendSsapRequest('ssap://audio/setVolume', {'volume': clamped});
+    _telemetryController.add(
+      TvLiveTelemetry(
+        volumeLevel: clamped,
+        maxVolume: 100,
+        lastUpdated: DateTime.now(),
+      ),
+    );
+  }
+
+  @override
+  Future<List<TvInputSource>> fetchInputSources() async {
+    if (!isConnected) return const <TvInputSource>[];
+    try {
+      final resp = await _sendSsapRequest('ssap://tv/getExternalInputList');
+      final devices = resp['devices'] as List<dynamic>? ?? const [];
+      return devices
+          .whereType<Map<String, dynamic>>()
+          .map(
+            (d) => TvInputSource(
+              id: d['id']?.toString() ?? '',
+              label: d['label']?.toString() ?? d['id']?.toString() ?? 'Input',
+              isActive: d['connected'] == true,
+            ),
+          )
+          .where((i) => i.id.isNotEmpty)
+          .toList();
+    } catch (_) {
+      return const <TvInputSource>[];
+    }
+  }
+
+  @override
+  Future<void> selectInputSource(String inputId) async {
+    if (!isConnected) {
+      throw const TvConnectionException('Not connected to LG webOS TV.');
+    }
+    await _sendSsapRequest('ssap://tv/switchInput', {'inputId': inputId});
   }
 
   @override

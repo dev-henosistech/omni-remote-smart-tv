@@ -247,10 +247,69 @@ class _DeviceDiscoveryScreenState extends State<DeviceDiscoveryScreen> {
                 _WifiStatusCard(
                   label: net.displayLabel,
                   isOnline: net.isWifiConnected || net.localIp != null,
-                  isScanning: ctrl.isScanning,
-                  onScanToggle: ctrl.isScanning
+                  isScanning: ctrl.isScanning || ctrl.isDeepScanning,
+                  onScanToggle: (ctrl.isScanning || ctrl.isDeepScanning)
                       ? ctrl.stopDiscovery
                       : ctrl.startDiscovery,
+                ),
+                const SizedBox(height: 10),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 11,
+                  ),
+                  decoration: BoxDecoration(
+                    color: AppTheme.surface,
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(color: AppTheme.borderSubtle),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          const Icon(
+                            Icons.troubleshoot_rounded,
+                            size: 19,
+                            color: AppTheme.accent,
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              ctrl.isDeepScanning
+                                  ? 'Deep LAN Scan (${(ctrl.deepScanProgress * 100).round()}%)'
+                                  : 'TV not appearing? Run Deep LAN Scan',
+                              style: const TextStyle(
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w600,
+                                color: AppTheme.textPrimary,
+                              ),
+                            ),
+                          ),
+                          TextButton(
+                            onPressed: ctrl.isDeepScanning
+                                ? ctrl.stopDiscovery
+                                : ctrl.startDeepLanScan,
+                            child: Text(
+                              ctrl.isDeepScanning ? 'Stop' : 'Deep Scan',
+                            ),
+                          ),
+                        ],
+                      ),
+                      if (ctrl.isDeepScanning) ...[
+                        const SizedBox(height: 6),
+                        ClipRRect(
+                          borderRadius: BorderRadius.circular(6),
+                          child: LinearProgressIndicator(
+                            value: ctrl.deepScanProgress,
+                            minHeight: 5,
+                            backgroundColor: AppTheme.surfaceElevated,
+                            color: AppTheme.accent,
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
                 ),
                 const SizedBox(height: 14),
                 if (ctrl.lastError != null)

@@ -58,6 +58,8 @@ class SamsungTizenAdapter extends TvProtocolAdapter {
     TvCapability.powerOnWol,
     TvCapability.volumeControl,
     TvCapability.channelControl,
+    TvCapability.numericKeypad,
+    TvCapability.colorKeys,
     TvCapability.dpadNavigation,
     TvCapability.mediaControls,
     TvCapability.inputSource,
@@ -519,6 +521,34 @@ class SamsungTizenAdapter extends TvProtocolAdapter {
         return 'KEY_INFO';
       case RemoteCommand.subtitles:
         return 'KEY_CAPTION';
+      case RemoteCommand.digit0:
+        return 'KEY_0';
+      case RemoteCommand.digit1:
+        return 'KEY_1';
+      case RemoteCommand.digit2:
+        return 'KEY_2';
+      case RemoteCommand.digit3:
+        return 'KEY_3';
+      case RemoteCommand.digit4:
+        return 'KEY_4';
+      case RemoteCommand.digit5:
+        return 'KEY_5';
+      case RemoteCommand.digit6:
+        return 'KEY_6';
+      case RemoteCommand.digit7:
+        return 'KEY_7';
+      case RemoteCommand.digit8:
+        return 'KEY_8';
+      case RemoteCommand.digit9:
+        return 'KEY_9';
+      case RemoteCommand.colorRed:
+        return 'KEY_RED';
+      case RemoteCommand.colorGreen:
+        return 'KEY_GREEN';
+      case RemoteCommand.colorYellow:
+        return 'KEY_YELLOW';
+      case RemoteCommand.colorBlue:
+        return 'KEY_BLUE';
       case RemoteCommand.backspace:
         return 'KEY_RETURN';
       case RemoteCommand.voiceSearch:

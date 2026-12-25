@@ -33,7 +33,7 @@ enum TvPlatform {
   panasonicViera(
     displayName: 'Panasonic Viera Smart TV',
     shortName: 'Panasonic Viera',
-    protocolName: 'Panasonic Viera NRC SOAP (HTTP)',
+    protocolName: 'Panasonic Viera NRC SOAP (Plain & AES Encrypted)',
     defaultPort: 55000,
   ),
   vizioSmartCast(
@@ -47,6 +47,12 @@ enum TvPlatform {
     shortName: 'Philips JointSpace',
     protocolName: 'Philips JointSpace REST API',
     defaultPort: 1925,
+  ),
+  fireTvAdb(
+    displayName: 'Fire TV / Android ADB TV',
+    shortName: 'Fire TV (ADB)',
+    protocolName: 'ADB over Local TCP (:5555)',
+    defaultPort: 5555,
   ),
   dlnaUpnp(
     displayName: 'Universal UPnP / DLNA TV',

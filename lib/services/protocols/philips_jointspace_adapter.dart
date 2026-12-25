@@ -58,7 +58,10 @@ class PhilipsJointSpaceAdapter extends TvProtocolAdapter {
     TvCapability.powerOnWol,
     TvCapability.volumeControl,
     TvCapability.volumeFeedback,
+    TvCapability.volumeAbsolute,
     TvCapability.channelControl,
+    TvCapability.numericKeypad,
+    TvCapability.colorKeys,
     TvCapability.dpadNavigation,
     TvCapability.mediaControls,
     TvCapability.inputSource,
@@ -325,6 +328,28 @@ class PhilipsJointSpaceAdapter extends TvProtocolAdapter {
     return null;
   }
 
+  @override
+  Future<void> setVolume(int level) async {
+    if (!_connected) {
+      throw const TvConnectionException('Not connected to Philips TV.');
+    }
+    final clamped = level.clamp(0, 60);
+    await networkService.httpPost(
+      _uri('/audio/volume'),
+      headers: const {'Content-Type': 'application/json'},
+      body: jsonEncode({'muted': false, 'current': clamped}),
+      timeout: AppConstants.defaultCommandTimeout,
+    );
+    _telemetryController.add(
+      TvLiveTelemetry(
+        volumeLevel: clamped,
+        maxVolume: 60,
+        isMuted: false,
+        lastUpdated: DateTime.now(),
+      ),
+    );
+  }
+
   static const Map<RemoteCommand, String> _philipsKeys = {
     RemoteCommand.powerToggle: 'Standby',
     RemoteCommand.powerOff: 'Standby',
@@ -356,6 +381,20 @@ class PhilipsJointSpaceAdapter extends TvProtocolAdapter {
     RemoteCommand.tvGuide: 'TvGuide',
     RemoteCommand.info: 'Info',
     RemoteCommand.subtitles: 'Subtitle',
+    RemoteCommand.digit0: 'Digit0',
+    RemoteCommand.digit1: 'Digit1',
+    RemoteCommand.digit2: 'Digit2',
+    RemoteCommand.digit3: 'Digit3',
+    RemoteCommand.digit4: 'Digit4',
+    RemoteCommand.digit5: 'Digit5',
+    RemoteCommand.digit6: 'Digit6',
+    RemoteCommand.digit7: 'Digit7',
+    RemoteCommand.digit8: 'Digit8',
+    RemoteCommand.digit9: 'Digit9',
+    RemoteCommand.colorRed: 'RedColour',
+    RemoteCommand.colorGreen: 'GreenColour',
+    RemoteCommand.colorYellow: 'YellowColour',
+    RemoteCommand.colorBlue: 'BlueColour',
   };
 
   @override

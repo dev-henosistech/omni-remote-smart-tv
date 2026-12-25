@@ -135,6 +135,121 @@ class DeviceDiscoveryService {
     yield* controller.stream;
   }
 
+  /// Deep active LAN `/24` subnet scan for routers that block SSDP/mDNS multicast.
+  ///
+  /// Concurrently probes `.1`–`.254` on the device's active Wi-Fi subnet against
+  /// real documented TV ports (`6466`, `8001`, `3001`, `3000`, `8060`, `55000`,
+  /// `7345`, `1925`, `5555`) and verifies every responding host.
+  Stream<({List<TvDevice> devices, double progress})> deepScanSubnet() async* {
+    final netStatus = await networkInfoProvider.getStatus();
+    final localIp = netStatus.localIp;
+    if (localIp == null || !LocalNetworkInfoProvider.isValidIpv4(localIp)) {
+      throw const NetworkUnavailableException(
+        'Cannot run Deep LAN Scan without a local Wi-Fi IPv4 address.',
+      );
+    }
+
+    final parts = localIp.split('.');
+    final prefix = '${parts[0]}.${parts[1]}.${parts[2]}';
+    final selfHost = int.tryParse(parts[3]) ?? -1;
+
+    logger.info('Discovery', 'Starting Deep LAN Scan on $prefix.1-254');
+
+    final found = <TvDevice>[];
+    final controller = StreamController<({List<TvDevice> devices, double progress})>();
+
+    Future<void> run() async {
+      const batchSize = 24;
+      const totalHosts = 254;
+      var scanned = 0;
+
+      try {
+        for (var start = 1; start <= totalHosts; start += batchSize) {
+          final end = (start + batchSize - 1).clamp(1, totalHosts);
+          final futures = <Future<void>>[];
+
+          for (var host = start; host <= end; host++) {
+            if (host == selfHost) {
+              scanned++;
+              continue;
+            }
+            final ip = '$prefix.$host';
+            futures.add(
+              _quickProbeHost(ip).then((device) async {
+                scanned++;
+                if (device != null) {
+                  final saved = await storageService.updateDeviceIpIfMatched(
+                    device,
+                  );
+                  final merged = saved != null
+                      ? device.copyWith(
+                          id: saved.id,
+                          isSaved: true,
+                          isPaired: saved.isPaired,
+                          macAddress: device.macAddress ?? saved.macAddress,
+                        )
+                      : device;
+                  if (!found.any((d) => d.ip == merged.ip)) {
+                    found.add(merged);
+                    logger.info(
+                      'Discovery',
+                      'Deep scan found ${merged.platform.shortName} at $ip (${merged.name})',
+                    );
+                  }
+                }
+              }),
+            );
+          }
+
+          await Future.wait(futures);
+          if (!controller.isClosed) {
+            controller.add((
+              devices: List<TvDevice>.unmodifiable(found),
+              progress: (scanned / totalHosts).clamp(0.0, 1.0),
+            ));
+          }
+        }
+      } finally {
+        logger.info(
+          'Discovery',
+          'Deep LAN Scan complete. Found ${found.length} TV(s).',
+        );
+        if (!controller.isClosed) {
+          await controller.close();
+        }
+      }
+    }
+
+    unawaited(run());
+    yield* controller.stream;
+  }
+
+  /// Fast TCP pre-check on known TV control ports followed by real protocol verification.
+  Future<TvDevice?> _quickProbeHost(String ip) async {
+    const fastTimeout = Duration(milliseconds: 350);
+    final portChecks = await Future.wait<int?>([
+      networkService.probeTcpPort(ip, AppConstants.androidTvRemotePort, timeout: fastTimeout),
+      networkService.probeTcpPort(ip, AppConstants.samsungWsPort, timeout: fastTimeout),
+      networkService.probeTcpPort(ip, AppConstants.lgWssPort, timeout: fastTimeout),
+      networkService.probeTcpPort(ip, AppConstants.lgWsPort, timeout: fastTimeout),
+      networkService.probeTcpPort(ip, AppConstants.rokuEcpPort, timeout: fastTimeout),
+      networkService.probeTcpPort(ip, AppConstants.panasonicVieraPort, timeout: fastTimeout),
+      networkService.probeTcpPort(ip, AppConstants.vizioSmartCastPort, timeout: fastTimeout),
+      networkService.probeTcpPort(ip, AppConstants.philipsJointSpacePort, timeout: fastTimeout),
+      networkService.probeTcpPort(ip, AppConstants.fireTvAdbPort, timeout: fastTimeout),
+    ]);
+
+    if (portChecks[4] != null) return await _probeRoku(ip);
+    if (portChecks[1] != null) return await _probeSamsung(ip);
+    if (portChecks[2] != null || portChecks[3] != null) return await _probeLg(ip);
+    if (portChecks[0] != null) return await _probeAndroidTv(ip);
+    if (portChecks[5] != null) return await _probePanasonic(ip);
+    if (portChecks[6] != null) return await _probeVizio(ip);
+    if (portChecks[7] != null) return await _probePhilips(ip);
+    if (portChecks[8] != null) return await _probeFireTv(ip);
+    return null;
+  }
+
   /// Probes a manually entered IP address against real documented TV control
   /// endpoints. Never assumes an IP is a valid TV unless a real protocol responds.
   Future<TvDevice> probeManualIp(
@@ -174,6 +289,7 @@ class DeviceDiscoveryService {
       _probePanasonic(ip),
       _probeVizio(ip),
       _probePhilips(ip),
+      _probeFireTv(ip),
     ]);
 
     for (final found in results) {
@@ -211,6 +327,8 @@ class DeviceDiscoveryService {
         return _probeVizio(ip);
       case TvPlatform.philipsJointSpace:
         return _probePhilips(ip);
+      case TvPlatform.fireTvAdb:
+        return _probeFireTv(ip);
       case TvPlatform.dlnaUpnp:
       case TvPlatform.unknown:
         return Future<TvDevice?>.value(null);
@@ -497,6 +615,26 @@ class DeviceDiscoveryService {
       } catch (_) {}
     }
     return null;
+  }
+
+  Future<TvDevice?> _probeFireTv(String ip) async {
+    final latency = await networkService.probeTcpPort(
+      ip,
+      AppConstants.fireTvAdbPort,
+      timeout: const Duration(milliseconds: 1200),
+    );
+    if (latency == null) return null;
+    return TvDevice(
+      id: 'firetv_$ip',
+      name: 'Fire TV / ADB TV ($ip)',
+      ip: ip,
+      port: AppConstants.fireTvAdbPort,
+      platform: TvPlatform.fireTvAdb,
+      manufacturer: 'Amazon / Android ADB',
+      deviceType: 'Fire TV / Android TV',
+      discoverySource: DiscoverySource.manual,
+      lastSeen: DateTime.now(),
+    );
   }
 
   Future<TvDevice> _enrichDeviceMetadata(TvDevice device) async {

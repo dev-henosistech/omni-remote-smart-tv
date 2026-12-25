@@ -222,6 +222,8 @@ class DeviceCard extends StatelessWidget {
         return const Color(0xFFFB923C);
       case TvPlatform.philipsJointSpace:
         return const Color(0xFF2DD4BF);
+      case TvPlatform.fireTvAdb:
+        return const Color(0xFFF97316);
       case TvPlatform.dlnaUpnp:
         return const Color(0xFFC084FC);
       case TvPlatform.unknown:

@@ -27,6 +27,7 @@ class AppConstants {
   static const int vizioSmartCastPort = 7345;
   static const int philipsJointSpacePort = 1925;
   static const int philipsJointSpaceSecurePort = 1926;
+  static const int fireTvAdbPort = 5555;
   static const int wolPort = 9;
 
   // Timeouts

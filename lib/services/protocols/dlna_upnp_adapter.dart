@@ -68,6 +68,7 @@ class DlnaUpnpAdapter extends TvProtocolAdapter {
   Set<TvCapability> get capabilities => {
     if (_renderingControlUrl != null) TvCapability.volumeControl,
     if (_renderingControlUrl != null) TvCapability.volumeFeedback,
+    if (_renderingControlUrl != null) TvCapability.volumeAbsolute,
     if (_avTransportUrl != null) TvCapability.mediaControls,
     if (_device.hasValidMac) TvCapability.powerOnWol,
   };
@@ -330,6 +331,34 @@ class DlnaUpnpAdapter extends TvProtocolAdapter {
       'Generic UPnP/DLNA TVs only expose Volume, Mute, and Media Playback over UPnP — "${command.displayName}" requires a vendor-specific protocol.',
       featureName: command.displayName,
       platformName: _device.platform.displayName,
+    );
+  }
+
+  @override
+  Future<void> setVolume(int level) async {
+    final rcUrl = _renderingControlUrl;
+    if (!_connected || rcUrl == null) {
+      throw const TvConnectionException(
+        'UPnP RenderingControl is not connected on this device.',
+      );
+    }
+    final clamped = level.clamp(0, 100);
+    await _sendUpnpSoap(
+      url: rcUrl,
+      service: _rcService,
+      action: 'SetVolume',
+      innerXml:
+          '<InstanceID>0</InstanceID>'
+          '<Channel>Master</Channel>'
+          '<DesiredVolume>$clamped</DesiredVolume>',
+    );
+    _lastVolume = clamped;
+    _telemetryController.add(
+      TvLiveTelemetry(
+        volumeLevel: clamped,
+        maxVolume: 100,
+        lastUpdated: DateTime.now(),
+      ),
     );
   }
 

@@ -12,6 +12,7 @@ import '../models/remote_command.dart';
 import '../models/tv_app.dart';
 import '../models/tv_capability.dart';
 import '../models/tv_device.dart';
+import '../models/tv_input_source.dart';
 import '../models/tv_platform.dart';
 import '../services/network/device_discovery_service.dart';
 import '../services/network/network_communication_service.dart';
@@ -115,6 +116,7 @@ class AppController extends ChangeNotifier {
   StreamSubscription<TvConnectionSnapshot>? _connSub;
   StreamSubscription<PairingSession?>? _pairingSub;
   StreamSubscription<List<TvDevice>>? _scanSub;
+  StreamSubscription<({List<TvDevice> devices, double progress})>? _deepScanSub;
 
   LocalNetworkStatus _networkStatus = const LocalNetworkStatus(
     isWifiConnected: false,
@@ -127,6 +129,8 @@ class AppController extends ChangeNotifier {
   List<TvApp> _installedApps = const <TvApp>[];
   Set<String> _favoriteAppIds = const <String>{};
   bool _isScanning = false;
+  bool _isDeepScanning = false;
+  double _deepScanProgress = 0;
   bool _isLoadingApps = false;
   String? _lastError;
   String? _lastActionBanner;
@@ -141,6 +145,8 @@ class AppController extends ChangeNotifier {
   List<TvApp> get installedApps => _installedApps;
   Set<String> get favoriteAppIds => _favoriteAppIds;
   bool get isScanning => _isScanning;
+  bool get isDeepScanning => _isDeepScanning;
+  double get deepScanProgress => _deepScanProgress;
   bool get isLoadingApps => _isLoadingApps;
   String? get lastError => _lastError;
   String? get lastActionBanner => _lastActionBanner;
@@ -222,8 +228,49 @@ class AppController extends ChangeNotifier {
   Future<void> stopDiscovery() async {
     await _scanSub?.cancel();
     _scanSub = null;
+    await _deepScanSub?.cancel();
+    _deepScanSub = null;
     _isScanning = false;
+    _isDeepScanning = false;
     notifyListeners();
+  }
+
+  /// Active `/24` subnet scan for routers that drop SSDP/mDNS multicast packets.
+  Future<void> startDeepLanScan() async {
+    await stopDiscovery();
+    await refreshNetworkStatus();
+    _lastError = null;
+    _isDeepScanning = true;
+    _deepScanProgress = 0;
+    notifyListeners();
+
+    try {
+      final existingByIp = {for (final d in _discoveredDevices) d.ip: d};
+      _deepScanSub = discoveryService.deepScanSubnet().listen(
+        (update) {
+          _deepScanProgress = update.progress;
+          for (final dev in update.devices) {
+            existingByIp[dev.ip] = dev;
+          }
+          _discoveredDevices = existingByIp.values.toList();
+          notifyListeners();
+        },
+        onError: (Object err) {
+          _lastError = err is TvException ? err.message : err.toString();
+          _isDeepScanning = false;
+          notifyListeners();
+        },
+        onDone: () {
+          _isDeepScanning = false;
+          _deepScanProgress = 1.0;
+          notifyListeners();
+        },
+      );
+    } catch (e) {
+      _lastError = e is TvException ? e.message : e.toString();
+      _isDeepScanning = false;
+      notifyListeners();
+    }
   }
 
   /// Probes a manually entered IP address on the local network.
@@ -326,6 +373,14 @@ class AppController extends ChangeNotifier {
   Future<void> sendScroll(double dx, double dy) =>
       commandService.sendScroll(dx, dy);
 
+  Future<void> setVolume(int level) => commandService.setVolume(level);
+
+  Future<List<TvInputSource>> fetchInputSources() =>
+      commandService.fetchInputSources();
+
+  Future<void> selectInputSource(String inputId) =>
+      commandService.selectInputSource(inputId);
+
   Future<void> loadInstalledApps() async {
     final dev = _connection.device;
     if (!_connection.isConnected || dev == null) return;
@@ -398,6 +453,7 @@ class AppController extends ChangeNotifier {
   @override
   void dispose() {
     _scanSub?.cancel();
+    _deepScanSub?.cancel();
     _connSub?.cancel();
     _pairingSub?.cancel();
     unawaited(pairingService.dispose());

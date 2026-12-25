@@ -10,6 +10,7 @@ import '../../models/remote_command.dart';
 import '../../models/tv_app.dart';
 import '../../models/tv_capability.dart';
 import '../../models/tv_device.dart';
+import '../../models/tv_input_source.dart';
 import '../network/network_communication_service.dart';
 import 'tv_protocol_adapter.dart';
 
@@ -58,10 +59,14 @@ class SonyBraviaAdapter extends TvProtocolAdapter {
     TvCapability.powerOnWol,
     TvCapability.volumeControl,
     TvCapability.volumeFeedback,
+    TvCapability.volumeAbsolute,
     TvCapability.channelControl,
+    TvCapability.numericKeypad,
+    TvCapability.colorKeys,
     TvCapability.dpadNavigation,
     TvCapability.mediaControls,
     TvCapability.inputSource,
+    TvCapability.inputSourceList,
     TvCapability.tvGuide,
     TvCapability.infoButton,
     TvCapability.subtitles,
@@ -481,6 +486,65 @@ class SonyBraviaAdapter extends TvProtocolAdapter {
     return null;
   }
 
+  @override
+  Future<void> setVolume(int level) async {
+    if (!_connected) {
+      throw const TvConnectionException('Not connected to Sony Bravia.');
+    }
+    final clamped = level.clamp(0, 100);
+    await _jsonRpc('/sony/audio', 'setAudioVolume', [
+      {'target': 'speaker', 'volume': clamped.toString()},
+    ]);
+    _telemetryController.add(
+      TvLiveTelemetry(
+        volumeLevel: clamped,
+        maxVolume: 100,
+        lastUpdated: DateTime.now(),
+      ),
+    );
+  }
+
+  @override
+  Future<List<TvInputSource>> fetchInputSources() async {
+    if (!_connected) return const <TvInputSource>[];
+    try {
+      final resp = await _jsonRpc(
+        '/sony/avContent',
+        'getCurrentExternalInputsStatus',
+        const [],
+      );
+      if (resp.statusCode != 200) return const <TvInputSource>[];
+      final json = jsonDecode(resp.body) as Map<String, dynamic>;
+      final outer = json['result'] as List<dynamic>?;
+      final list = outer?.firstOrNull as List<dynamic>? ?? const [];
+      return list
+          .whereType<Map<String, dynamic>>()
+          .map(
+            (m) => TvInputSource(
+              id: m['uri']?.toString() ?? '',
+              label: m['label']?.toString().isNotEmpty == true
+                  ? '${m['title']} (${m['label']})'
+                  : (m['title']?.toString() ?? 'Input'),
+              isActive: m['connection'] == true,
+            ),
+          )
+          .where((i) => i.id.isNotEmpty)
+          .toList();
+    } catch (_) {
+      return const <TvInputSource>[];
+    }
+  }
+
+  @override
+  Future<void> selectInputSource(String inputId) async {
+    if (!_connected) {
+      throw const TvConnectionException('Not connected to Sony Bravia.');
+    }
+    await _jsonRpc('/sony/avContent', 'setPlayContent', [
+      {'uri': inputId},
+    ]);
+  }
+
   // Standard Sony Bravia IRCC-IP codes
   static const Map<RemoteCommand, String> _irccCodes = {
     RemoteCommand.powerToggle: 'AAAAAQAAAAEAAAAVAw==',
@@ -510,6 +574,20 @@ class SonyBraviaAdapter extends TvProtocolAdapter {
     RemoteCommand.tvGuide: 'AAAAAgAAAKQAAABbAw==',
     RemoteCommand.info: 'AAAAAQAAAAEAAAA6Aw==',
     RemoteCommand.subtitles: 'AAAAAgAAAJcAAAAoAw==',
+    RemoteCommand.digit0: 'AAAAAQAAAAEAAAAJAw==',
+    RemoteCommand.digit1: 'AAAAAQAAAAEAAAAAAw==',
+    RemoteCommand.digit2: 'AAAAAQAAAAEAAAABAw==',
+    RemoteCommand.digit3: 'AAAAAQAAAAEAAAACAw==',
+    RemoteCommand.digit4: 'AAAAAQAAAAEAAAADAw==',
+    RemoteCommand.digit5: 'AAAAAQAAAAEAAAAEAw==',
+    RemoteCommand.digit6: 'AAAAAQAAAAEAAAAFAw==',
+    RemoteCommand.digit7: 'AAAAAQAAAAEAAAAGAw==',
+    RemoteCommand.digit8: 'AAAAAQAAAAEAAAAHAw==',
+    RemoteCommand.digit9: 'AAAAAQAAAAEAAAAIAw==',
+    RemoteCommand.colorRed: 'AAAAAgAAAJcAAAAlAw==',
+    RemoteCommand.colorGreen: 'AAAAAgAAAJcAAAAmAw==',
+    RemoteCommand.colorYellow: 'AAAAAgAAAJcAAAAnAw==',
+    RemoteCommand.colorBlue: 'AAAAAgAAAJcAAAAkAw==',
     RemoteCommand.backspace: 'AAAAAgAAAJcAAAAjAw==',
   };
 

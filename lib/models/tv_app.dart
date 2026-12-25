@@ -158,6 +158,34 @@ class TvApp {
           TvApp(id: '2:4', name: 'Prime Video', brandColorHex: 0xFF00A8E1),
           TvApp(id: '2:75', name: 'Disney+', brandColorHex: 0xFF113CCF),
         ];
+      case TvPlatform.fireTvAdb:
+        return const [
+          TvApp(
+            id: 'com.amazon.firetv.youtube',
+            name: 'YouTube',
+            brandColorHex: 0xFFFF0000,
+          ),
+          TvApp(
+            id: 'com.netflix.ninja',
+            name: 'Netflix',
+            brandColorHex: 0xFFE50914,
+          ),
+          TvApp(
+            id: 'com.amazon.avod',
+            name: 'Prime Video',
+            brandColorHex: 0xFF00A8E1,
+          ),
+          TvApp(
+            id: 'com.disney.disneyplus',
+            name: 'Disney+',
+            brandColorHex: 0xFF113CCF,
+          ),
+          TvApp(
+            id: 'com.spotify.tv.android',
+            name: 'Spotify',
+            brandColorHex: 0xFF1DB954,
+          ),
+        ];
       case TvPlatform.philipsJointSpace:
       case TvPlatform.dlnaUpnp:
       case TvPlatform.unknown:

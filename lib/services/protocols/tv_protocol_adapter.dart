@@ -7,6 +7,7 @@ import '../../models/remote_command.dart';
 import '../../models/tv_app.dart';
 import '../../models/tv_capability.dart';
 import '../../models/tv_device.dart';
+import '../../models/tv_input_source.dart';
 
 /// Result returned when an adapter initiates or completes a pairing step.
 class PairingResult {
@@ -89,6 +90,28 @@ abstract class TvProtocolAdapter {
     throw UnsupportedFeatureException(
       '${device.platform.displayName} does not support native two-finger scrolling.',
       featureName: 'Two-Finger Scroll',
+      platformName: device.platform.displayName,
+    );
+  }
+
+  /// Sets absolute TV volume level (0..max) on platforms that expose direct volume control.
+  Future<void> setVolume(int level) {
+    throw UnsupportedFeatureException(
+      '${device.platform.displayName} does not support setting an exact volume level over the local network.',
+      featureName: 'Direct Volume Slider',
+      platformName: device.platform.displayName,
+    );
+  }
+
+  /// Fetches selectable HDMI / TV input sources where supported.
+  Future<List<TvInputSource>> fetchInputSources() async =>
+      const <TvInputSource>[];
+
+  /// Switches the TV directly to a specific HDMI / input source ID.
+  Future<void> selectInputSource(String inputId) {
+    throw UnsupportedFeatureException(
+      '${device.platform.displayName} does not expose direct input switching over the local network.',
+      featureName: 'Direct HDMI / Input Picker',
       platformName: device.platform.displayName,
     );
   }

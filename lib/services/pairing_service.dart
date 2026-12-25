@@ -202,8 +202,10 @@ class PairingService {
     switch (platform) {
       case TvPlatform.androidTv:
       case TvPlatform.vizioSmartCast:
+      case TvPlatform.panasonicViera:
         return PairingMethod.pinEntry;
       case TvPlatform.samsungTizen:
+      case TvPlatform.fireTvAdb:
         return PairingMethod.tvOnScreenApproval;
       case TvPlatform.lgWebOs:
         return preferPin
@@ -212,7 +214,6 @@ class PairingService {
       case TvPlatform.sonyBravia:
         return preferPin ? PairingMethod.pinEntry : PairingMethod.preSharedKey;
       case TvPlatform.roku:
-      case TvPlatform.panasonicViera:
       case TvPlatform.philipsJointSpace:
       case TvPlatform.dlnaUpnp:
       case TvPlatform.unknown:
@@ -226,6 +227,8 @@ class PairingService {
         return 'Connecting to your Android TV / Google TV to display a 6-character pairing code on screen...';
       case TvPlatform.samsungTizen:
         return 'Look at your Samsung TV screen and press "Allow" using your physical remote to authorize OmniRemote.';
+      case TvPlatform.fireTvAdb:
+        return 'Look at your Fire TV / Android TV screen and select "Always allow from this computer" to authorize ADB control.';
       case TvPlatform.lgWebOs:
         if (method == PairingMethod.pinEntry) {
           return 'Requesting an 8-digit pairing PIN on your LG webOS TV screen...';
@@ -239,7 +242,7 @@ class PairingService {
       case TvPlatform.vizioSmartCast:
         return 'Requesting a 4-digit pairing PIN at the top of your Vizio SmartCast TV screen...';
       case TvPlatform.panasonicViera:
-        return 'Connecting to Panasonic Viera Network Remote Control over your local Wi-Fi...';
+        return 'Connecting to Panasonic Viera (requesting 4-digit PIN on 2018+ encrypted models)...';
       case TvPlatform.philipsJointSpace:
         return 'Connecting to Philips JointSpace TV over your local Wi-Fi...';
       case TvPlatform.dlnaUpnp:
