@@ -87,6 +87,7 @@ final class IosBonjourBridge: NSObject, FlutterStreamHandler, NetServiceBrowserD
       let browser = NetServiceBrowser()
       browser.includesPeerToPeer = false
       browser.delegate = self
+      browser.schedule(in: .main, forMode: .common)
       browser.searchForServices(ofType: svcType, inDomain: "local.")
       browsers.append(browser)
     }
@@ -95,14 +96,28 @@ final class IosBonjourBridge: NSObject, FlutterStreamHandler, NetServiceBrowserD
   private func stopBrowsing() {
     for browser in browsers {
       browser.stop()
+      browser.remove(from: .main, forMode: .common)
       browser.delegate = nil
     }
     browsers.removeAll()
     for service in resolvingServices {
       service.stop()
+      service.remove(from: .main, forMode: .common)
       service.delegate = nil
     }
     resolvingServices.removeAll()
+  }
+
+  func netServiceBrowser(
+    _ browser: NetServiceBrowser,
+    didNotSearch errorDict: [String: NSNumber]
+  ) {
+    let code = errorDict[NetService.errorCode]?.intValue ?? -1
+    DispatchQueue.main.async { [weak self] in
+      self?.eventSink?([
+        "error": "iOS Bonjour browse blocked (code \(code)). Enable Local Network permission in iPhone Settings > Privacy & Security > Local Network > OmniRemote."
+      ])
+    }
   }
 
   func netServiceBrowser(
@@ -111,8 +126,9 @@ final class IosBonjourBridge: NSObject, FlutterStreamHandler, NetServiceBrowserD
     moreComing: Bool
   ) {
     service.delegate = self
+    service.schedule(in: .main, forMode: .common)
     resolvingServices.append(service)
-    service.resolve(withTimeout: 5.0)
+    service.resolve(withTimeout: 6.0)
   }
 
   func netServiceDidResolveAddress(_ sender: NetService) {

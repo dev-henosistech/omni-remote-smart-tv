@@ -8,6 +8,7 @@ class LocalNetworkStatus {
     required this.isWifiConnected,
     this.wifiName,
     this.localIp,
+    this.interfaceName,
     this.subnetMask,
     this.broadcastAddress,
   });
@@ -15,24 +16,36 @@ class LocalNetworkStatus {
   final bool isWifiConnected;
   final String? wifiName;
   final String? localIp;
+  final String? interfaceName;
   final String? subnetMask;
   final String? broadcastAddress;
 
+  String? get subnetCidr {
+    if (localIp == null) return null;
+    final parts = localIp!.split('.');
+    if (parts.length != 4) return null;
+    return '${parts[0]}.${parts[1]}.${parts[2]}.0/24';
+  }
+
   String get displayLabel {
     if (!isWifiConnected && localIp == null) {
-      return 'Offline (No Local Network)';
+      return 'Offline (No Local Wi-Fi)';
     }
     if (wifiName != null && wifiName!.isNotEmpty) {
-      return wifiName!.replaceAll('"', '');
+      final clean = wifiName!.replaceAll('"', '');
+      return localIp != null ? '$clean ($localIp)' : clean;
     }
     if (localIp != null) {
-      return 'Local Network ($localIp)';
+      final ifacePart = interfaceName != null ? ' [$interfaceName]' : '';
+      return 'Wi-Fi LAN $localIp$ifacePart';
     }
     return 'Wi-Fi Connected';
   }
 }
 
-/// Inspects local network interfaces and Wi-Fi state without cloud dependencies.
+/// Inspects local Wi-Fi interfaces and connectivity strictly preferring
+/// physical Wi-Fi interfaces (`en0` on iOS, `wlan0` on Android) and excluding
+/// cellular (`pdp_ip*`, `rmnet*`) and VPN (`utun*`, `tun*`) interfaces.
 class LocalNetworkInfoProvider {
   LocalNetworkInfoProvider({
     Connectivity? connectivity,
@@ -53,12 +66,11 @@ class LocalNetworkInfoProvider {
       isWifiOrLan =
           results.contains(ConnectivityResult.wifi) ||
           results.contains(ConnectivityResult.ethernet);
-    } catch (_) {
-      // Fallback to NetworkInterface inspection on platforms without connectivity plugin.
-    }
+    } catch (_) {}
 
     String? wifiName;
     String? ip;
+    String? ifaceName;
     String? submask;
     String? broadcast;
 
@@ -67,13 +79,18 @@ class LocalNetworkInfoProvider {
       ip = await _networkInfo.getWifiIP();
       submask = await _networkInfo.getWifiSubmask();
       broadcast = await _networkInfo.getWifiBroadcast();
-    } catch (_) {
-      // Fallback below using dart:io NetworkInterface.
+    } catch (_) {}
+
+    // Always inspect real OS interfaces to guarantee we pick Wi-Fi (en0/wlan0)
+    // and never fall back to cellular carrier private IPs (pdp_ip0 10.x.x.x).
+    final detected = await findWifiIpv4Interface();
+    if (ip == null || ip.isEmpty || !isValidIpv4(ip)) {
+      ip = detected?.ip;
+      ifaceName = detected?.name;
+    } else {
+      ifaceName = detected?.name;
     }
 
-    if (ip == null || ip.isEmpty) {
-      ip = await findPrivateIpv4Address();
-    }
     if (ip != null && ip.isNotEmpty) {
       isWifiOrLan = true;
       broadcast ??= computeBroadcast(ip, submask ?? '255.255.255.0');
@@ -83,32 +100,68 @@ class LocalNetworkInfoProvider {
       isWifiConnected: isWifiOrLan,
       wifiName: wifiName,
       localIp: ip,
+      interfaceName: ifaceName,
       subnetMask: submask,
       broadcastAddress: broadcast ?? '255.255.255.255',
     );
   }
 
-  /// Finds the primary non-loopback private IPv4 address using dart:io.
-  Future<String?> findPrivateIpv4Address() async {
+  /// Finds the primary Wi-Fi / LAN IPv4 address using dart:io, explicitly
+  /// prioritizing `en0`/`wlan0` and ignoring cellular & VPN tunnel interfaces.
+  Future<({String name, String ip})?> findWifiIpv4Interface() async {
     try {
       final interfaces = await NetworkInterface.list(
         includeLoopback: false,
         type: InternetAddressType.IPv4,
       );
+
+      final candidates = <({String name, String ip, int score})>[];
       for (final iface in interfaces) {
+        final lower = iface.name.toLowerCase();
+        // Skip cellular, VPN tunnels, awdl/llw Apple peer-to-peer, and bridge links
+        if (lower.startsWith('pdp_ip') ||
+            lower.startsWith('rmnet') ||
+            lower.startsWith('ccmni') ||
+            lower.startsWith('utun') ||
+            lower.startsWith('tun') ||
+            lower.startsWith('tap') ||
+            lower.startsWith('ppp') ||
+            lower.startsWith('ipsec') ||
+            lower.startsWith('awdl') ||
+            lower.startsWith('llw') ||
+            lower.startsWith('docker') ||
+            lower.startsWith('br-')) {
+          continue;
+        }
         for (final addr in iface.addresses) {
-          if (isPrivateIpv4(addr.address)) {
-            return addr.address;
+          final ip = addr.address;
+          if (!isPrivateIpv4(ip)) continue;
+          var score = 10;
+          if (lower == 'en0' || lower == 'wlan0') {
+            score = 100; // Primary Wi-Fi on iOS (en0) and Android (wlan0)
+          } else if (lower.startsWith('en') ||
+              lower.startsWith('wlan') ||
+              lower.startsWith('wl') ||
+              lower.startsWith('eth')) {
+            score = 80;
           }
+          if (ip.startsWith('192.168.')) score += 10;
+          candidates.add((name: iface.name, ip: ip, score: score));
         }
       }
-      for (final iface in interfaces) {
-        if (iface.addresses.isNotEmpty) {
-          return iface.addresses.first.address;
-        }
-      }
-    } catch (_) {}
-    return null;
+
+      if (candidates.isEmpty) return null;
+      candidates.sort((a, b) => b.score.compareTo(a.score));
+      final best = candidates.first;
+      return (name: best.name, ip: best.ip);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<String?> findPrivateIpv4Address() async {
+    final res = await findWifiIpv4Interface();
+    return res?.ip;
   }
 
   static bool isPrivateIpv4(String ip) {

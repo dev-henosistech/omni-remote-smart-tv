@@ -277,8 +277,8 @@ class _DeviceDiscoveryScreenState extends State<DeviceDiscoveryScreen> {
                           Expanded(
                             child: Text(
                               ctrl.isDeepScanning
-                                  ? 'Deep LAN Scan (${(ctrl.deepScanProgress * 100).round()}%)'
-                                  : 'TV not appearing? Run Deep LAN Scan',
+                                  ? 'Deep LAN Scan ${net.subnetCidr ?? ''} (${(ctrl.deepScanProgress * 100).round()}%)'
+                                  : 'TV not appearing? Deep Scan ${net.subnetCidr ?? 'LAN'}',
                               style: const TextStyle(
                                 fontSize: 12.5,
                                 fontWeight: FontWeight.w600,
@@ -587,7 +587,7 @@ class _EmptyDiscoveryState extends StatelessWidget {
             ),
             const SizedBox(height: 6),
             const Text(
-              'Ensure your TV is powered on and connected to the exact same Wi-Fi network (not Guest Wi-Fi / AP isolation). You can also probe your TV by IP address.',
+              'Check: (1) TV is powered ON on the same Wi-Fi subnet, (2) iPhone Settings > Privacy & Security > Local Network > OmniRemote is ON, (3) VPN & Guest Wi-Fi are OFF. You can also tap Deep Scan or Enter IP using the IP in your TV\'s Network Settings.',
               textAlign: TextAlign.center,
               style: TextStyle(fontSize: 12.5, color: AppTheme.textSecondary),
             ),

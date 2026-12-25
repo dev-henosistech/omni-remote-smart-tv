@@ -41,6 +41,11 @@ class IosBonjourDiscovery {
         sub = _eventChannel.receiveBroadcastStream().listen(
           (dynamic raw) {
             if (raw is! Map) return;
+            final nativeErr = raw['error']?.toString();
+            if (nativeErr != null && nativeErr.isNotEmpty) {
+              logger.warn('iOSBonjour', nativeErr);
+              return;
+            }
             final name = raw['name']?.toString() ?? '';
             final type = raw['type']?.toString() ?? '';
             final ip = raw['ip']?.toString() ?? '';

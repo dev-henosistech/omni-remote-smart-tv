@@ -209,7 +209,7 @@ class DeviceDiscoveryService {
     final controller = StreamController<({List<TvDevice> devices, double progress})>();
 
     Future<void> run() async {
-      const batchSize = 16;
+      const batchSize = 8;
       const totalHosts = 254;
       var scanned = 0;
 
@@ -280,8 +280,9 @@ class DeviceDiscoveryService {
     const fastTimeout = Duration(milliseconds: 650);
     final portChecks = await Future.wait<int?>([
       networkService.probeTcpPort(ip, AppConstants.androidTvRemotePort, timeout: fastTimeout),
-      networkService.probeTcpPort(ip, 8008, timeout: fastTimeout), // Google Cast / Android TV friendly name
+      networkService.probeTcpPort(ip, 8008, timeout: fastTimeout),
       networkService.probeTcpPort(ip, AppConstants.samsungWsPort, timeout: fastTimeout),
+      networkService.probeTcpPort(ip, AppConstants.samsungWssPort, timeout: fastTimeout),
       networkService.probeTcpPort(ip, AppConstants.lgWssPort, timeout: fastTimeout),
       networkService.probeTcpPort(ip, AppConstants.lgWsPort, timeout: fastTimeout),
       networkService.probeTcpPort(ip, AppConstants.rokuEcpPort, timeout: fastTimeout),
@@ -292,18 +293,18 @@ class DeviceDiscoveryService {
       networkService.probeTcpPort(ip, AppConstants.sonyBraviaPort, timeout: fastTimeout),
     ]);
 
-    if (portChecks[5] != null) return await _probeRoku(ip);
-    if (portChecks[2] != null) return await _probeSamsung(ip);
-    if (portChecks[3] != null || portChecks[4] != null) return await _probeLg(ip);
+    if (portChecks[6] != null) return await _probeRoku(ip);
+    if (portChecks[2] != null || portChecks[3] != null) return await _probeSamsung(ip);
+    if (portChecks[4] != null || portChecks[5] != null) return await _probeLg(ip);
     if (portChecks[0] != null || portChecks[1] != null) {
       final atv = await _probeAndroidTv(ip);
       if (atv != null) return atv;
     }
-    if (portChecks[6] != null) return await _probePanasonic(ip);
-    if (portChecks[7] != null) return await _probeVizio(ip);
-    if (portChecks[8] != null) return await _probePhilips(ip);
-    if (portChecks[9] != null) return await _probeFireTv(ip);
-    if (portChecks[10] != null) return await _probeSonyBravia(ip);
+    if (portChecks[7] != null) return await _probePanasonic(ip);
+    if (portChecks[8] != null) return await _probeVizio(ip);
+    if (portChecks[9] != null) return await _probePhilips(ip);
+    if (portChecks[10] != null) return await _probeFireTv(ip);
+    if (portChecks[11] != null) return await _probeSonyBravia(ip);
     return null;
   }
 
@@ -435,37 +436,47 @@ class DeviceDiscoveryService {
   }
 
   Future<TvDevice?> _probeSamsung(String ip) async {
-    try {
-      final resp = await networkService.httpGet(
-        Uri.http('$ip:${AppConstants.samsungWsPort}', '/api/v2/'),
-        timeout: const Duration(seconds: 2),
-      );
-      if (resp.statusCode != 200) return null;
-      final json = jsonDecode(resp.body) as Map<String, dynamic>;
-      final dev = json['device'] as Map<String, dynamic>?;
-      if (dev == null) return null;
-      final tokenSupport =
-          (dev['TokenAuthSupport']?.toString().toLowerCase() ?? '') == 'true';
-      return TvDevice(
-        id: (json['id'] as String?) ?? (dev['id'] as String?) ?? 'samsung_$ip',
-        name: (dev['name'] as String?) ?? (json['name'] as String?) ?? 'Samsung TV',
-        ip: ip,
-        port: tokenSupport
-            ? AppConstants.samsungWssPort
-            : AppConstants.samsungWsPort,
-        platform: TvPlatform.samsungTizen,
-        manufacturer: 'Samsung Electronics',
-        modelName: (dev['modelName'] as String?) ?? '',
-        deviceType: 'Samsung Smart TV',
-        macAddress: dev['wifiMac'] as String?,
-        osVersion: dev['OS'] as String?,
-        discoverySource: DiscoverySource.manual,
-        lastSeen: DateTime.now(),
-        extraMetadata: {'tokenAuthSupport': tokenSupport.toString()},
-      );
-    } catch (_) {
-      return null;
+    final uris = [
+      Uri.http('$ip:${AppConstants.samsungWsPort}', '/api/v2/'),
+      Uri.https('$ip:${AppConstants.samsungWssPort}', '/api/v2/'),
+    ];
+    for (final uri in uris) {
+      try {
+        final resp = await networkService.httpGet(
+          uri,
+          timeout: const Duration(seconds: 2),
+        );
+        if (resp.statusCode != 200) continue;
+        final json = jsonDecode(resp.body) as Map<String, dynamic>;
+        final dev = json['device'] as Map<String, dynamic>?;
+        if (dev == null) continue;
+        final tokenSupport =
+            (dev['TokenAuthSupport']?.toString().toLowerCase() ?? 'true') ==
+            'true';
+        return TvDevice(
+          id: (json['id'] as String?) ??
+              (dev['id'] as String?) ??
+              'samsung_$ip',
+          name: (dev['name'] as String?) ??
+              (json['name'] as String?) ??
+              'Samsung TV',
+          ip: ip,
+          port: tokenSupport || uri.scheme == 'https'
+              ? AppConstants.samsungWssPort
+              : AppConstants.samsungWsPort,
+          platform: TvPlatform.samsungTizen,
+          manufacturer: 'Samsung Electronics',
+          modelName: (dev['modelName'] as String?) ?? '',
+          deviceType: 'Samsung Smart TV',
+          macAddress: dev['wifiMac'] as String?,
+          osVersion: dev['OS'] as String?,
+          discoverySource: DiscoverySource.manual,
+          lastSeen: DateTime.now(),
+          extraMetadata: {'tokenAuthSupport': tokenSupport.toString()},
+        );
+      } catch (_) {}
     }
+    return null;
   }
 
   Future<TvDevice?> _probeLg(String ip) async {
