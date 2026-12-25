@@ -190,18 +190,26 @@ class AppController extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Starts a real SSDP + mDNS scan over the local Wi-Fi network.
+  /// Starts a real SSDP + mDNS + (on iOS) parallel LAN sweep over local Wi-Fi.
   Future<void> startDiscovery() async {
     await _scanSub?.cancel();
+    await _deepScanSub?.cancel();
+    _deepScanSub = null;
     await refreshNetworkStatus();
     _lastError = null;
     _isScanning = true;
+    _isDeepScanning = false;
+    _deepScanProgress = 0;
     _discoveredDevices = const <TvDevice>[];
     notifyListeners();
 
     try {
       final stream = discoveryService.scanNetwork(
         timeout: Duration(seconds: _settings.discoveryTimeoutSeconds),
+        onProgress: (progress) {
+          _deepScanProgress = progress;
+          notifyListeners();
+        },
       );
       _scanSub = stream.listen(
         (devices) {
@@ -215,6 +223,9 @@ class AppController extends ChangeNotifier {
         },
         onDone: () {
           _isScanning = false;
+          if (_deepScanProgress > 0) {
+            _deepScanProgress = 1.0;
+          }
           notifyListeners();
         },
       );
@@ -232,6 +243,7 @@ class AppController extends ChangeNotifier {
     _deepScanSub = null;
     _isScanning = false;
     _isDeepScanning = false;
+    _deepScanProgress = 0;
     notifyListeners();
   }
 

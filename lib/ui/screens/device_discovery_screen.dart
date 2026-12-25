@@ -190,9 +190,13 @@ class _DeviceDiscoveryScreenState extends State<DeviceDiscoveryScreen> {
                           } catch (e) {
                             setDialogState(() {
                               probing = false;
-                              dialogError = e is TvException
-                                  ? e.message
-                                  : e.toString();
+                              if (e is TvException) {
+                                dialogError = e.recoveryHint != null
+                                    ? '${e.message}\n\n${e.recoveryHint}'
+                                    : e.message;
+                              } else {
+                                dialogError = e.toString();
+                              }
                             });
                           }
                         },
@@ -276,8 +280,10 @@ class _DeviceDiscoveryScreenState extends State<DeviceDiscoveryScreen> {
                           const SizedBox(width: 8),
                           Expanded(
                             child: Text(
-                              ctrl.isDeepScanning
-                                  ? 'Deep LAN Scan ${net.subnetCidr ?? ''} (${(ctrl.deepScanProgress * 100).round()}%)'
+                              (ctrl.isDeepScanning ||
+                                      (ctrl.isScanning &&
+                                          ctrl.deepScanProgress > 0))
+                                  ? 'Scanning subnet ${net.subnetCidr ?? ''} (${(ctrl.deepScanProgress * 100).round()}%)'
                                   : 'TV not appearing? Deep Scan ${net.subnetCidr ?? 'LAN'}',
                               style: const TextStyle(
                                 fontSize: 12.5,
@@ -287,16 +293,24 @@ class _DeviceDiscoveryScreenState extends State<DeviceDiscoveryScreen> {
                             ),
                           ),
                           TextButton(
-                            onPressed: ctrl.isDeepScanning
+                            onPressed:
+                                (ctrl.isDeepScanning ||
+                                    (ctrl.isScanning &&
+                                        ctrl.deepScanProgress > 0))
                                 ? ctrl.stopDiscovery
                                 : ctrl.startDeepLanScan,
                             child: Text(
-                              ctrl.isDeepScanning ? 'Stop' : 'Deep Scan',
+                              (ctrl.isDeepScanning ||
+                                      (ctrl.isScanning &&
+                                          ctrl.deepScanProgress > 0))
+                                  ? 'Stop'
+                                  : 'Deep Scan',
                             ),
                           ),
                         ],
                       ),
-                      if (ctrl.isDeepScanning) ...[
+                      if (ctrl.isDeepScanning ||
+                          (ctrl.isScanning && ctrl.deepScanProgress > 0)) ...[
                         const SizedBox(height: 6),
                         ClipRRect(
                           borderRadius: BorderRadius.circular(6),
@@ -587,7 +601,7 @@ class _EmptyDiscoveryState extends StatelessWidget {
             ),
             const SizedBox(height: 6),
             const Text(
-              'Check: (1) TV is powered ON on the same Wi-Fi subnet, (2) iPhone Settings > Privacy & Security > Local Network > OmniRemote is ON, (3) VPN & Guest Wi-Fi are OFF. You can also tap Deep Scan or Enter IP using the IP in your TV\'s Network Settings.',
+              'Check: (1) TV is powered ON on the same Wi-Fi, (2) iPhone Settings > Privacy & Security > Local Network > OmniRemote is ON, (3) On Panasonic Viera TVs enable Menu > Network > TV Remote App Settings > TV Remote: ON, (4) VPN & Guest Wi-Fi are OFF. Or tap Enter IP using the IP shown in your TV\'s Network Settings.',
               textAlign: TextAlign.center,
               style: TextStyle(fontSize: 12.5, color: AppTheme.textSecondary),
             ),

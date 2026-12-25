@@ -48,10 +48,14 @@ class DeviceDiscoveryService {
 
   /// Runs concurrent native iOS Bonjour, SSDP, and mDNS discovery over the local
   /// Wi-Fi network, emitting deduplicated, name-enriched [TvDevice] records.
-  /// On iOS, if multicast/Bonjour returns 0 TVs, automatically falls back to
-  /// a fast unicast LAN sweep so TVs appear even when multicast is restricted.
+  ///
+  /// On iOS (where free Apple IDs cannot send raw SSDP multicast packets that
+  /// Panasonic Viera, Roku, and Sony rely on), this ALSO runs the unicast `/24`
+  /// LAN sweep concurrently so Panasonic and other SSDP-only TVs are discovered
+  /// automatically in a single Scan tap.
   Stream<List<TvDevice>> scanNetwork({
     Duration timeout = AppConstants.defaultDiscoveryTimeout,
+    void Function(double progress)? onProgress,
   }) async* {
     final netStatus = await networkInfoProvider.getStatus();
     if (!netStatus.isWifiConnected && netStatus.localIp == null) {
@@ -68,9 +72,15 @@ class DeviceDiscoveryService {
 
     final discovered = <TvDevice>[];
     final controller = StreamController<List<TvDevice>>();
+    var cancelled = false;
+    controller.onCancel = () {
+      cancelled = true;
+    };
 
     Future<void> handleFound(TvDevice rawDevice) async {
+      if (cancelled) return;
       final enriched = await _enrichDeviceMetadata(rawDevice);
+      if (cancelled) return;
       final savedMatch = await storageService.updateDeviceIpIfMatched(enriched);
       final merged = savedMatch != null
           ? enriched.copyWith(
@@ -125,27 +135,38 @@ class DeviceDiscoveryService {
         .discover(timeout: timeout)
         .listen((d) => unawaited(handleFound(d)));
 
+    Future<void>? iosLanSweep;
+    if (Platform.isIOS && netStatus.localIp != null) {
+      logger.info(
+        'Discovery',
+        'Running parallel unicast LAN sweep on ${netStatus.subnetCidr} for SSDP-only TVs (Panasonic, Roku, Sony, LG, Samsung)...',
+      );
+      iosLanSweep = () async {
+        final seenLanIps = <String>{};
+        try {
+          await for (final step in deepScanSubnet()) {
+            if (cancelled) break;
+            onProgress?.call(step.progress);
+            for (final d in step.devices) {
+              if (seenLanIps.add(d.ip)) {
+                await handleFound(d);
+              }
+            }
+          }
+        } catch (e) {
+          logger.warn('Discovery', 'Parallel iOS LAN sweep ended with error', e);
+        }
+      }();
+    }
+
     Future<void> waitAll() async {
       try {
         await Future.wait([
           ssdpSub.asFuture<void>(),
           mdnsSub.asFuture<void>(),
           bonjourSub.asFuture<void>(),
+          ?iosLanSweep,
         ]);
-
-        // On iOS (especially with free Apple IDs where raw SSDP multicast is blocked),
-        // automatically run a unicast LAN subnet sweep if no TVs were found yet.
-        if (discovered.isEmpty && Platform.isIOS) {
-          logger.info(
-            'Discovery',
-            'No TVs replied to Bonjour/SSDP on iOS; running automatic LAN subnet sweep...',
-          );
-          await for (final step in deepScanSubnet()) {
-            for (final d in step.devices) {
-              await handleFound(d);
-            }
-          }
-        }
       } finally {
         await ssdpSub.cancel();
         await mdnsSub.cancel();
@@ -188,8 +209,9 @@ class DeviceDiscoveryService {
   /// Deep active LAN `/24` subnet scan for routers that block SSDP/mDNS multicast.
   ///
   /// Concurrently probes `.1`–`.254` on the device's active Wi-Fi subnet against
-  /// real documented TV ports (`6466`, `8001`, `3001`, `3000`, `8060`, `55000`,
-  /// `7345`, `1925`, `5555`) and verifies every responding host.
+  /// real documented TV ports (`6466`, `8008`, `8001`, `8002`, `3001`, `3000`,
+  /// `8060`, `55000`, `55001`, `7345`, `1925`, `5555`, `80`) and verifies every
+  /// responding host.
   Stream<({List<TvDevice> devices, double progress})> deepScanSubnet() async* {
     final netStatus = await networkInfoProvider.getStatus();
     final localIp = netStatus.localIp;
@@ -206,7 +228,12 @@ class DeviceDiscoveryService {
     logger.info('Discovery', 'Starting Deep LAN Scan on $prefix.1-254');
 
     final found = <TvDevice>[];
-    final controller = StreamController<({List<TvDevice> devices, double progress})>();
+    final controller =
+        StreamController<({List<TvDevice> devices, double progress})>();
+    var cancelled = false;
+    controller.onCancel = () {
+      cancelled = true;
+    };
 
     Future<void> run() async {
       const batchSize = 8;
@@ -215,6 +242,7 @@ class DeviceDiscoveryService {
 
       try {
         for (var start = 1; start <= totalHosts; start += batchSize) {
+          if (cancelled) break;
           final end = (start + batchSize - 1).clamp(1, totalHosts);
           final futures = <Future<void>>[];
 
@@ -227,7 +255,7 @@ class DeviceDiscoveryService {
             futures.add(
               _quickProbeHost(ip).then((device) async {
                 scanned++;
-                if (device != null) {
+                if (device != null && !cancelled) {
                   final saved = await storageService.updateDeviceIpIfMatched(
                     device,
                   );
@@ -252,7 +280,7 @@ class DeviceDiscoveryService {
           }
 
           await Future.wait(futures);
-          if (!controller.isClosed) {
+          if (!controller.isClosed && !cancelled) {
             controller.add((
               devices: List<TvDevice>.unmodifiable(found),
               progress: (scanned / totalHosts).clamp(0.0, 1.0),
@@ -262,7 +290,7 @@ class DeviceDiscoveryService {
       } finally {
         logger.info(
           'Discovery',
-          'Deep LAN Scan complete. Found ${found.length} TV(s).',
+          'Deep LAN Scan ${cancelled ? 'stopped' : 'complete'}. Found ${found.length} TV(s).',
         );
         if (!controller.isClosed) {
           await controller.close();
@@ -287,6 +315,7 @@ class DeviceDiscoveryService {
       networkService.probeTcpPort(ip, AppConstants.lgWsPort, timeout: fastTimeout),
       networkService.probeTcpPort(ip, AppConstants.rokuEcpPort, timeout: fastTimeout),
       networkService.probeTcpPort(ip, AppConstants.panasonicVieraPort, timeout: fastTimeout),
+      networkService.probeTcpPort(ip, 55001, timeout: fastTimeout),
       networkService.probeTcpPort(ip, AppConstants.vizioSmartCastPort, timeout: fastTimeout),
       networkService.probeTcpPort(ip, AppConstants.philipsJointSpacePort, timeout: fastTimeout),
       networkService.probeTcpPort(ip, AppConstants.fireTvAdbPort, timeout: fastTimeout),
@@ -296,15 +325,18 @@ class DeviceDiscoveryService {
     if (portChecks[6] != null) return await _probeRoku(ip);
     if (portChecks[2] != null || portChecks[3] != null) return await _probeSamsung(ip);
     if (portChecks[4] != null || portChecks[5] != null) return await _probeLg(ip);
+    if (portChecks[7] != null || portChecks[8] != null) {
+      final pana = await _probePanasonic(ip);
+      if (pana != null) return pana;
+    }
     if (portChecks[0] != null || portChecks[1] != null) {
       final atv = await _probeAndroidTv(ip);
       if (atv != null) return atv;
     }
-    if (portChecks[7] != null) return await _probePanasonic(ip);
-    if (portChecks[8] != null) return await _probeVizio(ip);
-    if (portChecks[9] != null) return await _probePhilips(ip);
-    if (portChecks[10] != null) return await _probeFireTv(ip);
-    if (portChecks[11] != null) return await _probeSonyBravia(ip);
+    if (portChecks[9] != null) return await _probeVizio(ip);
+    if (portChecks[10] != null) return await _probePhilips(ip);
+    if (portChecks[11] != null) return await _probeFireTv(ip);
+    if (portChecks[12] != null) return await _probeSonyBravia(ip);
     return null;
   }
 
@@ -330,10 +362,12 @@ class DeviceDiscoveryService {
     if (platformHint != null && platformHint != TvPlatform.unknown) {
       final hinted = await _probeSinglePlatform(ip, platformHint);
       if (hinted != null) return hinted;
+      final hint = platformHint == TvPlatform.panasonicViera
+          ? 'On Panasonic Viera / My Home Screen TVs, turn ON: Menu > Network > TV Remote App Settings > TV Remote (and Networked Standby). Newer Panasonic Android TV / Google TV models use "Android TV / Google TV" instead.'
+          : 'Confirm the TV is powered on, network control is enabled in TV settings, and the IP matches.';
       throw TvConnectionException(
         'No ${platformHint.displayName} control service responded at $ip.',
-        recoveryHint:
-            'Confirm the TV is powered on, network control is enabled in TV settings, and the IP matches.',
+        recoveryHint: hint,
       );
     }
 
@@ -342,9 +376,9 @@ class DeviceDiscoveryService {
       _probeRoku(ip),
       _probeSamsung(ip),
       _probeLg(ip),
+      _probePanasonic(ip),
       _probeAndroidTv(ip),
       _probeSonyBravia(ip),
-      _probePanasonic(ip),
       _probeVizio(ip),
       _probePhilips(ip),
       _probeFireTv(ip),
@@ -363,7 +397,7 @@ class DeviceDiscoveryService {
     throw TvConnectionException(
       'No supported Smart TV responded at $ip.',
       recoveryHint:
-          'Verify the TV IP address, ensure both devices are on the same Wi-Fi network, and check that IP/Network remote control is enabled on the TV.',
+          'Check: (1) TV is powered ON on the same Wi-Fi, (2) iPhone Settings > Privacy & Security > Local Network > OmniRemote is ON, (3) On Panasonic Viera enable Menu > Network > TV Remote App Settings > TV Remote: ON.',
     );
   }
 
@@ -508,18 +542,26 @@ class DeviceDiscoveryService {
   }
 
   Future<TvDevice?> _probeAndroidTv(String ip) async {
-    final latency = await networkService.probeTcpPort(
-      ip,
-      AppConstants.androidTvRemotePort,
-      timeout: const Duration(milliseconds: 1400),
-    );
-    if (latency == null) return null;
+    final checks = await Future.wait<int?>([
+      networkService.probeTcpPort(
+        ip,
+        AppConstants.androidTvRemotePort,
+        timeout: const Duration(milliseconds: 1400),
+      ),
+      networkService.probeTcpPort(
+        ip,
+        AppConstants.androidTvPairingPort,
+        timeout: const Duration(milliseconds: 1400),
+      ),
+    ]);
+    final hasRemotePort = checks[0] != null || checks[1] != null;
 
     var name = 'Android TV ($ip)';
     var manufacturer = 'Google / Android TV';
     var model = '';
     String? mac;
     String? udn;
+    bool castResponded = false;
 
     // 1. Query Chromecast / Google TV / Android TV eureka_info on port 8008
     try {
@@ -528,6 +570,7 @@ class DeviceDiscoveryService {
         timeout: const Duration(seconds: 2),
       );
       if (resp.statusCode == 200 && resp.body.trim().startsWith('{')) {
+        castResponded = true;
         final json = jsonDecode(resp.body) as Map<String, dynamic>;
         final friendly = json['name']?.toString().trim() ?? '';
         if (friendly.isNotEmpty) name = friendly;
@@ -551,6 +594,7 @@ class DeviceDiscoveryService {
           timeout: const Duration(seconds: 2),
         );
         if (resp.statusCode == 200 && resp.body.contains('<device>')) {
+          castResponded = true;
           final doc = XmlDocument.parse(resp.body);
           String tag(String t) =>
               doc.findAllElements(t).firstOrNull?.innerText.trim() ?? '';
@@ -564,6 +608,17 @@ class DeviceDiscoveryService {
           if (u.isNotEmpty) udn = u;
         }
       } catch (_) {}
+    }
+
+    if (!hasRemotePort && !castResponded) return null;
+
+    // Exclude audio-only speakers if eureka_info reports a Nest speaker
+    final lowerModel = '$model $name'.toLowerCase();
+    if (!hasRemotePort &&
+        (lowerModel.contains('nest mini') ||
+            lowerModel.contains('google home') ||
+            lowerModel.contains('speaker'))) {
+      return null;
     }
 
     return TvDevice(
@@ -619,57 +674,63 @@ class DeviceDiscoveryService {
   }
 
   Future<TvDevice?> _probePanasonic(String ip) async {
-    for (final xmlPath in const ['/nrc/ddd.xml', '/dmr/ddd.xml']) {
-      try {
-        final resp = await networkService.httpGet(
-          Uri.http('$ip:${AppConstants.panasonicVieraPort}', xmlPath),
-          timeout: const Duration(seconds: 2),
-        );
-        if (resp.statusCode == 200 && resp.body.contains('<device>')) {
-          final doc = XmlDocument.parse(resp.body);
-          String tag(String name) =>
-              doc.findAllElements(name).firstOrNull?.innerText.trim() ?? '';
-          final friendly = tag('friendlyName');
-          final model = tag('modelName');
-          final udn = tag('UDN');
-          return TvDevice(
-            id: udn.isNotEmpty ? udn : 'panasonic_$ip',
-            name: friendly.isNotEmpty
-                ? friendly
-                : (model.isNotEmpty
-                      ? 'Panasonic $model'
-                      : 'Panasonic Viera ($ip)'),
-            ip: ip,
-            port: AppConstants.panasonicVieraPort,
-            platform: TvPlatform.panasonicViera,
-            manufacturer: 'Panasonic',
-            modelName: model,
-            deviceType: 'Panasonic Viera Smart TV',
-            udn: udn.isNotEmpty ? udn : null,
-            discoverySource: DiscoverySource.manual,
-            lastSeen: DateTime.now(),
+    for (final port in const [AppConstants.panasonicVieraPort, 55001]) {
+      for (final xmlPath in const ['/nrc/ddd.xml', '/dmr/ddd.xml', '/dms/ddd.xml']) {
+        try {
+          final resp = await networkService.httpGet(
+            Uri.http('$ip:$port', xmlPath),
+            timeout: const Duration(seconds: 2),
           );
-        }
-      } catch (_) {}
+          if (resp.statusCode == 200 && resp.body.contains('<device>')) {
+            final doc = XmlDocument.parse(resp.body);
+            String tag(String name) =>
+                doc.findAllElements(name).firstOrNull?.innerText.trim() ?? '';
+            final friendly = tag('friendlyName');
+            final model = tag('modelName');
+            final udn = tag('UDN');
+            return TvDevice(
+              id: udn.isNotEmpty ? udn : 'panasonic_$ip',
+              name: friendly.isNotEmpty
+                  ? friendly
+                  : (model.isNotEmpty
+                        ? 'Panasonic $model'
+                        : 'Panasonic Viera ($ip)'),
+              ip: ip,
+              port: port,
+              platform: TvPlatform.panasonicViera,
+              manufacturer: 'Panasonic',
+              modelName: model,
+              deviceType: 'Panasonic Viera Smart TV',
+              udn: udn.isNotEmpty ? udn : null,
+              discoverySource: DiscoverySource.manual,
+              lastSeen: DateTime.now(),
+            );
+          }
+        } catch (_) {}
+      }
     }
 
-    final tcp = await networkService.probeTcpPort(
-      ip,
-      AppConstants.panasonicVieraPort,
-      timeout: const Duration(milliseconds: 1200),
-    );
-    if (tcp == null) return null;
-    return TvDevice(
-      id: 'panasonic_$ip',
-      name: 'Panasonic Viera ($ip)',
-      ip: ip,
-      port: AppConstants.panasonicVieraPort,
-      platform: TvPlatform.panasonicViera,
-      manufacturer: 'Panasonic',
-      deviceType: 'Panasonic Viera Smart TV',
-      discoverySource: DiscoverySource.manual,
-      lastSeen: DateTime.now(),
-    );
+    for (final port in const [AppConstants.panasonicVieraPort, 55001]) {
+      final tcp = await networkService.probeTcpPort(
+        ip,
+        port,
+        timeout: const Duration(milliseconds: 1400),
+      );
+      if (tcp != null) {
+        return TvDevice(
+          id: 'panasonic_$ip',
+          name: 'Panasonic Viera ($ip)',
+          ip: ip,
+          port: port,
+          platform: TvPlatform.panasonicViera,
+          manufacturer: 'Panasonic',
+          deviceType: 'Panasonic Viera Smart TV',
+          discoverySource: DiscoverySource.manual,
+          lastSeen: DateTime.now(),
+        );
+      }
+    }
+    return null;
   }
 
   Future<TvDevice?> _probeVizio(String ip) async {
