@@ -24,13 +24,11 @@ class VizioSmartCastAdapter extends TvProtocolAdapter {
     required this._device,
     required this.networkService,
     required this.logger,
-    this._useHttpForTesting = false,
   });
 
   final TvDevice _device;
   final NetworkCommunicationService networkService;
   final AppLogger logger;
-  final bool _useHttpForTesting;
 
   bool _connected = false;
   String? _authToken;
@@ -76,9 +74,7 @@ class VizioSmartCastAdapter extends TvProtocolAdapter {
     TvCapability.pinPairing,
   };
 
-  Uri _uri(String path) => _useHttpForTesting
-      ? Uri.http('${_device.ip}:$_port', path)
-      : Uri.https('${_device.ip}:$_port', path);
+  Uri _uri(String path) => Uri.https('${_device.ip}:$_port', path);
 
   Map<String, String> _headers() => {
     'Content-Type': 'application/json',

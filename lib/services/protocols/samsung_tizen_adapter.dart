@@ -22,15 +22,11 @@ class SamsungTizenAdapter extends TvProtocolAdapter {
     required this._device,
     required this.networkService,
     required this.logger,
-    this._wsPortOverride,
-    this._restPortOverride,
   });
 
   TvDevice _device;
   final NetworkCommunicationService networkService;
   final AppLogger logger;
-  final int? _wsPortOverride;
-  final int? _restPortOverride;
 
   WebSocket? _ws;
   StreamSubscription<dynamic>? _wsSub;
@@ -96,9 +92,8 @@ class SamsungTizenAdapter extends TvProtocolAdapter {
 
   Future<void> _fetchDeviceInfo() async {
     try {
-      final restPort = _restPortOverride ?? AppConstants.samsungWsPort;
       final resp = await networkService.httpGet(
-        Uri.http('${_device.ip}:$restPort', '/api/v2/'),
+        Uri.http('${_device.ip}:${AppConstants.samsungWsPort}', '/api/v2/'),
         timeout: const Duration(seconds: 3),
       );
       if (resp.statusCode == 200) {
@@ -137,15 +132,13 @@ class SamsungTizenAdapter extends TvProtocolAdapter {
 
     final useSecure =
         preferSecure && (_usesTokenAuth || _device.port == AppConstants.samsungWssPort);
-    final port =
-        _wsPortOverride ??
-        (useSecure
-            ? (_device.port == AppConstants.samsungWsPort
-                  ? AppConstants.samsungWssPort
-                  : (_device.port > 0
-                        ? _device.port
-                        : AppConstants.samsungWssPort))
-            : AppConstants.samsungWsPort);
+    final port = useSecure
+        ? (_device.port == AppConstants.samsungWsPort
+              ? AppConstants.samsungWssPort
+              : (_device.port > 0
+                    ? _device.port
+                    : AppConstants.samsungWssPort))
+        : AppConstants.samsungWsPort;
 
     // If token auth is required and we have no token yet, trigger pairing flow
     // so the UI clearly instructs the user to approve on the TV screen.
@@ -171,11 +164,10 @@ class SamsungTizenAdapter extends TvProtocolAdapter {
     await _fetchDeviceInfo();
 
     final useSecure =
-        _wsPortOverride == null &&
-        (_usesTokenAuth || _device.port == AppConstants.samsungWssPort);
-    final port =
-        _wsPortOverride ??
-        (useSecure ? AppConstants.samsungWssPort : AppConstants.samsungWsPort);
+        _usesTokenAuth || _device.port == AppConstants.samsungWssPort;
+    final port = useSecure
+        ? AppConstants.samsungWssPort
+        : AppConstants.samsungWsPort;
 
     logger.info(
       'Samsung',

@@ -38,16 +38,12 @@ class AndroidTvRemoteV2Adapter extends TvProtocolAdapter {
     required this.networkService,
     required this.secureStorage,
     required this.logger,
-    this._pairingPortOverride,
-    this._remotePortOverride,
   });
 
   final TvDevice _device;
   final NetworkCommunicationService networkService;
   final SecureTokenStorage secureStorage;
   final AppLogger logger;
-  final int? _pairingPortOverride;
-  final int? _remotePortOverride;
 
   SecureSocket? _remoteSocket;
   StreamSubscription<Uint8List>? _remoteSub;
@@ -71,11 +67,9 @@ class AndroidTvRemoteV2Adapter extends TvProtocolAdapter {
       StreamController<String>.broadcast();
 
   int get _remotePort =>
-      _remotePortOverride ??
-      (_device.port > 0 ? _device.port : AppConstants.androidTvRemotePort);
+      _device.port > 0 ? _device.port : AppConstants.androidTvRemotePort;
 
-  int get _pairingPort =>
-      _pairingPortOverride ?? AppConstants.androidTvPairingPort;
+  int get _pairingPort => AppConstants.androidTvPairingPort;
 
   @override
   TvDevice get device => _device;
